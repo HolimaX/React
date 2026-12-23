@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 
 /**
  * Configuration for Cloud Dashboard (CD) Foundation Routes
- * Note: Private routes like /profile and callback routes like /implicit/callback 
+ * Note: Private routes like /profile and callback routes like /implicit/callback
  * are excluded from the sitemap to prevent indexing of restricted/technical areas.
  */
 const routes = [
@@ -18,10 +18,38 @@ const routes = [
   { path: '/login', priority: '0.5' },
 ];
 
-const domain = process.env.DNSROOT
-  ? (process.env.DNSROOT.startsWith('http') ? process.env.DNSROOT : `https://www.${process.env.DNSROOT}`)
-  : (process.env.REACT_APP_DOMAIN || 'https://holimax.github.io/React');
+const DEFAULT_DOMAIN = 'https://holimax.github.io/React';
 
+const escapeXml = (str) =>
+  String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+
+const resolveSafeDomain = () => {
+  const rawCandidate = process.env.DNSROOT
+    ? (process.env.DNSROOT.startsWith('http') ? process.env.DNSROOT : `https://www.${process.env.DNSROOT}`)
+    : (process.env.REACT_APP_DOMAIN || DEFAULT_DOMAIN);
+
+  try {
+    const parsed = new URL(rawCandidate.trim());
+    if (parsed.protocol !== 'https:') {
+      throw new Error('Sitemap domain must use HTTPS.');
+    }
+    parsed.username = '';
+    parsed.password = '';
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString().replace(/\/$/, '');
+  } catch (_err) {
+    console.warn(`Invalid or non-HTTPS sitemap domain provided; falling back to ${DEFAULT_DOMAIN}.`);
+    return DEFAULT_DOMAIN;
+  }
+};
+
+const domain = resolveSafeDomain();
 const date = new Date().toISOString().split('T')[0];
 
 const generateSitemap = () => {
@@ -32,26 +60,26 @@ const generateSitemap = () => {
 ${routes
   .map(
     (route) => `  <url>
-    <loc>${domain}${route.path}</loc>
-    <lastmod>${date}</lastmod>
+    <loc>${escapeXml(`${domain}${route.path}`)}</loc>
+    <lastmod>${escapeXml(date)}</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>${route.priority}</priority>
+    <priority>${escapeXml(route.priority)}</priority>
   </url>`
   )
   .join('\n')}
-</urlset>`;
+</urlset>
+`;
 
   const publicPath = path.join(__dirname, '../public/sitemap.xml');
 
   try {
-    fs.writeFileSync(publicPath, sitemap);
+    fs.writeFileSync(publicPath, sitemap, 'utf8');
     console.log(`Successfully generated sitemap.xml at ${publicPath}`);
     console.log(`Indexed ${routes.length} CD routes.`);
   } catch (error) {
-    console.error('Failed to generate sitemap:', error);
+    console.error('Failed to generate sitemap:', error.message);
     process.exit(1);
   }
 };
 
 generateSitemap();
-

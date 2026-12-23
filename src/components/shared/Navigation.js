@@ -2,22 +2,29 @@ import React, { useCallback, useEffect } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useOktaAuth } from '@okta/okta-react';
 import ReactGA from 'react-ga4';
+import { componentIdentityDescriptionAH } from '../../utils/security';
+import { trackPageview } from '../../utils/interop';
 
-export function componentIdentityDescriptionAH(REACT_APP_COMPONENT_VERSION, REACT_APP_COMPONENT_NAME) {
-  return `<div>${REACT_APP_COMPONENT_VERSION}</div><div>${REACT_APP_COMPONENT_NAME}</div><div><p>This functionality is not yet supported!</p></div>`;
-}
+export { componentIdentityDescriptionAH };
 
 const Navigation = () => {
   const { oktaAuth, authState } = useOktaAuth();
 
-  const logout = useCallback(() => {
-    if (oktaAuth?.signOut) {
-      oktaAuth.signOut();
+  const logout = useCallback(async () => {
+    try {
+      if (oktaAuth?.tokenManager?.clear) {
+        oktaAuth.tokenManager.clear();
+      }
+      if (oktaAuth?.signOut) {
+        await oktaAuth.signOut();
+      }
+    } catch (_err) {
+      // Suppress auth provider error details on client logout
     }
   }, [oktaAuth]);
 
   useEffect(() => {
-    ReactGA.send({ hitType: "pageview", page: window.location.pathname + window.location.search });
+    trackPageview(ReactGA, window.location.pathname);
   }, []);
 
   if (!authState) return null;
@@ -43,7 +50,7 @@ const Navigation = () => {
   );
 
   return (
-    <nav className="navbar navbar-expand-lg navbar-dark bg-dark fixed-top shadow-sm" aria-label="Dashboard navigation">
+    <nav className="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm" aria-label="Dashboard navigation">
       <div className="container-fluid">
         <Link to="/" className="navbar-brand text-warning font-weight-bold">
           {authState.isAuthenticated ? <><abbr title="Personalized Cloud Dashboard">PCD</abbr> Home</> : <><abbr title="Cloud Dashboard">CD</abbr> Home</>}

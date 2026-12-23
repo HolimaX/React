@@ -2,20 +2,28 @@ import React, { useEffect, useCallback } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useOktaAuth } from "@okta/okta-react";
 import ReactGA from 'react-ga4';
+import { trackPageview } from "../utils/interop";
 
 const Navbar = () => {
   const location = useLocation();
   const { authState, oktaAuth } = useOktaAuth();
 
-  const logout = useCallback(() => {
-    if (oktaAuth?.signOut) {
-      oktaAuth.signOut();
+  const logout = useCallback(async () => {
+    try {
+      if (oktaAuth?.tokenManager?.clear) {
+        oktaAuth.tokenManager.clear();
+      }
+      if (oktaAuth?.signOut) {
+        await oktaAuth.signOut();
+      }
+    } catch (_err) {
+      // Suppress auth provider error details on client logout
     }
   }, [oktaAuth]);
 
   useEffect(() => {
-    ReactGA.send({ hitType: "pageview", page: location.pathname + location.search });
-  }, [location]);
+    trackPageview(ReactGA, location.pathname);
+  }, [location.pathname]);
 
   return (
     <nav className="navbar navbar-expand fixed-top navbar-dark bg-warning shadow-sm" aria-label="Main navigation">
@@ -56,4 +64,3 @@ const Navbar = () => {
 };
 
 export default Navbar;
-

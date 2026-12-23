@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { LoginCallback, useOktaAuth } from '@okta/okta-react';
 import CookieConsent from "react-cookie-consent";
 import ReactGA from 'react-ga4';
@@ -13,12 +13,21 @@ import ProfilePage from './components/auth/ProfilePage';
 import RegistrationForm from './components/auth/RegistrationForm';
 import Navbar from "./components/navbar";
 import config from "./app.config";
+import { componentIdentityDescriptionAH } from "./utils/security";
+import { trackPageview, unwrapDefault } from "./utils/interop";
 
-export function componentIdentityDescriptionAH(REACT_APP_COMPONENT_VERSION, REACT_APP_COMPONENT_NAME) {
-  const VERSION = REACT_APP_COMPONENT_VERSION;
-  const COMPONENT = REACT_APP_COMPONENT_NAME;
-  return `<div>${VERSION}</div><div>${COMPONENT}</div><div><p>This functionality is not yet supported!</p></div>`;
-}
+export { componentIdentityDescriptionAH };
+
+const CookieConsentBanner = unwrapDefault(CookieConsent);
+
+const HEALTH_CARDS_TIMEOUT_MS = 10000;
+
+const ProtectedProfileRoute = ({ authState, healthCards }) => {
+  if (!authState || authState.isAuthenticated !== true) {
+    return <Navigate to="/login" replace />;
+  }
+  return <ProfilePage healthCards={healthCards} />;
+};
 
 const App = () => {
   const location = useLocation();
@@ -26,28 +35,69 @@ const App = () => {
   const [healthCards, setHealthCards] = useState([]);
 
   useEffect(() => {
-    ReactGA.send({ hitType: "pageview", page: location.pathname + location.search });
-  }, [location]);
+    trackPageview(ReactGA, location.pathname);
+  }, [location.pathname]);
+
+  const isAuthenticated = Boolean(authState?.isAuthenticated);
+  const oktaAuthRef = useRef(oktaAuth);
+  oktaAuthRef.current = oktaAuth;
 
   useEffect(() => {
+    const currentOktaAuth = oktaAuthRef.current;
+    if (!isAuthenticated || !currentOktaAuth?.getAccessToken) {
+      setHealthCards(prev => (prev.length === 0 ? prev : []));
+      return undefined;
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), HEALTH_CARDS_TIMEOUT_MS)
+      : null;
+
     const fetchHealthCards = async () => {
-      if (authState?.isAuthenticated && oktaAuth?.getAccessToken) {
-        try {
-          const accessToken = oktaAuth.getAccessToken();
-          const response = await fetch('/api/health-cards', {
-            headers: { Authorization: `Bearer ${accessToken}` }
-          });
-          if (response.ok) {
-            const data = await response.json();
-            setHealthCards(data || []);
+      try {
+        const accessToken = currentOktaAuth.getAccessToken();
+        if (typeof accessToken !== 'string' || !accessToken.trim()) {
+          return;
+        }
+        const fetchOptions = {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${accessToken}`
           }
-        } catch (err) {
-          // Silent fallback for unconfigured mock environment
+        };
+        if (controller) {
+          fetchOptions.signal = controller.signal;
+        }
+        const response = await fetch('/api/health-cards', fetchOptions);
+        if (response.ok) {
+          const data = await response.json();
+          const next = Array.isArray(data) ? data : [];
+          setHealthCards(prev => (next.length === 0 && prev.length === 0 ? prev : next));
+        }
+      } catch (_err) {
+        // Silent fallback for unconfigured mock environment or aborted request
+      } finally {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
         }
       }
     };
+
     fetchHealthCards();
-  }, [authState, oktaAuth]);
+
+    return () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
+      if (controller) {
+        controller.abort();
+      }
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const loadModule = async () => {
@@ -56,13 +106,15 @@ const App = () => {
         if (baseModule && typeof baseModule.myFunction === 'function') {
           baseModule.myFunction();
         }
-      } catch (err) {}
+      } catch (_err) {
+        // Optional self-integration check for downstream PCD hosts
+      }
     };
     loadModule();
   }, []);
 
   const renderConfigWarning = () => {
-    if (!config.client_id || !config.issuer || config.issuer.includes('example.com')) {
+    if (!config.isAuthConfigured) {
       return (
         <div
           role="status"
@@ -84,6 +136,8 @@ const App = () => {
     return null;
   };
 
+  const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+
   return (
     <div className="app-layout">
       <a href="#main-content" className="skip-link">
@@ -91,11 +145,13 @@ const App = () => {
       </a>
       {renderConfigWarning()}
       <Navbar />
-      <CookieConsent
+      <CookieConsentBanner
         location="bottom"
         buttonText="I understand and Agree"
         ariaAcceptLabel="Accept cookies"
-        cookieName="CD12_CookieAcceptv12022"
+        cookieName={process.env.REACT_APP_COOKIE_CONSENT_NAME || "CD12_CookieAcceptv12022"}
+        sameSite="strict"
+        cookieSecurity={isHttps}
         style={{ background: "#1f292d", color: "#ffffff", opacity: "0.98", zIndex: 9999 }}
         buttonStyle={{
           background: "#ffd42d",
@@ -110,7 +166,7 @@ const App = () => {
         expires={150}
       >
         This website uses cookies and data to enhance the user experience. By clicking &apos;I understand and Agree&apos;, you agree to terms.
-      </CookieConsent>
+      </CookieConsentBanner>
       <main id="main-content" className="app-main-content" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -119,7 +175,10 @@ const App = () => {
           <Route path="/implicit/callback" element={<LoginCallback />} />
           <Route path="/favourite" element={<Favourites />} />
           <Route path="/user" element={<Dashboard />} />
-          <Route path="/profile" element={<ProfilePage healthCards={healthCards} />} />
+          <Route
+            path="/profile"
+            element={<ProtectedProfileRoute authState={authState} healthCards={healthCards} />}
+          />
         </Routes>
       </main>
     </div>
@@ -127,4 +186,3 @@ const App = () => {
 };
 
 export default App;
-

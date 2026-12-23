@@ -11,7 +11,9 @@ const initialState = {
   },
   page: 1,
   isLoading: false,
+  isPlatformAppsLoading: false,
   error: null,
+  platformAppsError: null,
   searchQuery: ""
 };
 
@@ -66,12 +68,12 @@ export default function reduce(state = initialState, action) {
         ...state,
         platformapps: action.payload.platformapps || [],
         page: action.payload.error ? state.page : action.payload.page + 1,
-        isLoading: action.payload.isLoading,
-        error: action.payload.error || null
+        isPlatformAppsLoading: action.payload.isLoading,
+        platformAppsError: action.payload.error || null
       };
 
     case actionTypes.FETCHING_PLATFORMAPPS:
-      return { ...state, isLoading: action.payload.isLoading };
+      return { ...state, isPlatformAppsLoading: action.payload.isLoading };
 
     case actionTypes.FETCH_MORE_PLATFORMAPPS:
       return {
@@ -80,16 +82,16 @@ export default function reduce(state = initialState, action) {
           ? state.platformapps
           : [...state.platformapps, ...(action.payload.platformapps || [])],
         page: action.payload.error ? state.page : action.payload.page + 1,
-        isLoading: action.payload.isLoading,
-        error: action.payload.error || null
+        isPlatformAppsLoading: action.payload.isLoading,
+        platformAppsError: action.payload.error || null
       };
 
     case actionTypes.SEARCH_PLATFORMAPPS:
       return {
         ...state,
         platformapps: action.payload.platformapps || [],
-        isLoading: action.payload.isLoading,
-        error: action.payload.error || null
+        isPlatformAppsLoading: action.payload.isLoading,
+        platformAppsError: action.payload.error || null
       };
 
     case actionTypes.HANDLE_FAVOURITE_PLATFORMAPP:
@@ -106,10 +108,10 @@ export default function reduce(state = initialState, action) {
       return { ...state, favourites: favList };
 
     case actionTypes.DISPLAY_PLATFORMAPP:
-      return { ...state, selected: action.payload.selected, isLoading: false };
+      return { ...state, selected: action.payload.selected, isPlatformAppsLoading: false };
 
     case actionTypes.FETCHING_PLATFORMAPPS_ERROR:
-      return { ...state, isLoading: false, error: action.payload.error };
+      return { ...state, isPlatformAppsLoading: false, platformAppsError: action.payload.error };
 
     default:
       console.warn('Default Action Type fired in Beer Reducer');

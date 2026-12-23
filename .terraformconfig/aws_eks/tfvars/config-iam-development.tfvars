@@ -1,2 +1,2 @@
-admin_users     = ["linards-liepins"]
-developer_users = ["linards-liepins"]
+admin_users     = ["eks-admin-example"]
+developer_users = ["eks-developer-example"]

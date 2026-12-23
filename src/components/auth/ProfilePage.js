@@ -1,24 +1,45 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useOktaAuth } from '@okta/okta-react';
+import { componentIdentityDescriptionAH, verifyPcdAccess } from '../../utils/security';
 
-export function componentIdentityDescriptionAH(REACT_APP_COMPONENT_VERSION, REACT_APP_COMPONENT_NAME) {
-  return `<div>${REACT_APP_COMPONENT_VERSION}</div><div>${REACT_APP_COMPONENT_NAME}</div><div><p>This functionality is not yet supported!</p></div>`;
-}
+export { componentIdentityDescriptionAH };
 
 const ProfilePage = ({ healthCards = [] }) => {
   const { oktaAuth, authState } = useOktaAuth();
   const [user, setUser] = useState(null);
 
+  const isAuthenticated = Boolean(authState?.isAuthenticated);
+  const oktaAuthRef = useRef(oktaAuth);
+  oktaAuthRef.current = oktaAuth;
+
   useEffect(() => {
-    if (authState?.isAuthenticated && oktaAuth?.getUser) {
-      oktaAuth.getUser().then(setUser).catch(err => console.error("Error fetching user profile:", err));
+    let isMounted = true;
+    const currentOktaAuth = oktaAuthRef.current;
+    if (isAuthenticated && currentOktaAuth?.getUser) {
+      currentOktaAuth.getUser()
+        .then((profile) => {
+          if (isMounted) {
+            setUser(profile || null);
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setUser(null);
+          }
+        });
+    } else {
+      setUser(prev => (prev === null ? prev : null));
     }
-  }, [authState, oktaAuth]);
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated]);
 
   if (!user) return null;
 
-  // Strict check: only users with explicit PRO or PREMIUM tier assigned via Android app onboarding are entitled
-  const isPro = user?.tier === 'PRO' || user?.tier === 'PREMIUM';
+  // Enforce canonical Okta entitlement verification (UI hint only; backend validates JWT claims)
+  const pcdEntitlement = verifyPcdAccess(user, authState);
+  const isPro = pcdEntitlement.authorized;
 
   return (
     <div className="profile-wrapper container py-5 mt-5">
@@ -52,7 +73,7 @@ const ProfilePage = ({ healthCards = [] }) => {
             </li>
             <li className="list-group-item d-flex justify-content-between align-items-center">
               <strong>Access Tier:</strong>
-              <span className="badge bg-warning text-dark">{user.tier || (isPro ? 'PRO / PREMIUM' : 'STANDARD')}</span>
+              <span className="badge bg-warning text-dark">{pcdEntitlement.tier}</span>
             </li>
             <li className="list-group-item d-flex justify-content-between align-items-center">
               <strong>Sync Status:</strong>
@@ -68,7 +89,7 @@ const ProfilePage = ({ healthCards = [] }) => {
           <p className="text-muted small">Processed telemetry cards and synchronized targets</p>
         </div>
         <div className="card-body px-4">
-          {healthCards && healthCards.length > 0 ? (
+          {Array.isArray(healthCards) && healthCards.length > 0 ? (
             healthCards.map(card => (
               <div className="border rounded p-3 mb-2 shadow-sm" key={card.id}>
                 <div className="d-flex justify-content-between align-items-center">

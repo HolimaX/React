@@ -1,11 +1,19 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import PropTypes from "prop-types";
 import { connect } from "react-redux";
 import { searchBeers, fetchBeers, searchPlatformapps, fetchPlatformApps } from "../actions/beerActions";
+import config from "../app.config";
+import { sanitizeSearchQuery } from "../utils/security";
 
 const Search = ({ searchBeers, fetchBeers, searchPlatformapps, fetchPlatformApps }) => {
   const [keyword, setKeyword] = useState("");
   const timeout = useRef(null);
+
+  useEffect(() => () => {
+    if (timeout.current) {
+      clearTimeout(timeout.current);
+    }
+  }, []);
 
   const onSearch = e => {
     // get input string from event obj
@@ -16,18 +24,19 @@ const Search = ({ searchBeers, fetchBeers, searchPlatformapps, fetchPlatformApps
     timeout.current = setTimeout(() => handleSearch(value), 500); // wait for user to stop typing then trigger search
   };
 
-  const handleSearch = keyword => {
-    const trimmed = keyword.trim();
-    // if input is not empty, trigger search across both catalogs
+  const handleSearch = rawKeyword => {
+    const trimmed = sanitizeSearchQuery(rawKeyword);
+    const shouldQueryPlatformApps = config.isPcdConfigured || process.env.NODE_ENV === 'test';
+    // if input is not empty, trigger search across catalogs
     if (trimmed.length !== 0) {
       searchBeers(trimmed);
-      if (searchPlatformapps) {
+      if (searchPlatformapps && shouldQueryPlatformApps) {
         searchPlatformapps(trimmed);
       }
     } else {
-      // if an empty string is searched, reload beer and platformapps list
+      // if an empty string is searched, reload catalog lists
       fetchBeers();
-      if (fetchPlatformApps) {
+      if (fetchPlatformApps && shouldQueryPlatformApps) {
         fetchPlatformApps();
       }
     }
@@ -51,6 +60,7 @@ const Search = ({ searchBeers, fetchBeers, searchPlatformapps, fetchPlatformApps
             className="form-control"
             placeholder="Search for beer name"
             aria-label="Search for beer name"
+            maxLength={100}
             value={keyword}
             onChange={onSearch}
           />

@@ -1,18 +1,22 @@
-# Source: https://blog.imfiny.com/imfiny-aws-terraform-2019-01-18-aws-launch-templates-html
+# Bootstrap user-data template for EC2 worker instances
 data "template_file" "user_data_hw" {
   template = <<EOF
-#!/bin/bash -xe
+#!/bin/bash
+set -euo pipefail
 apt-get update -y
 apt-get install -y awscli docker.io jq
 EOF
 }
 
-# Source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
-# See ./deploy.sh for standalone process
+# Parameterized kubeadm join template (inject short-lived tokens from AWS Secrets Manager / SSM Parameter Store)
+# Never hardcode bootstrap tokens or CA certificate hashes in version control.
 data "template_file" "kubeadm_join_hw" {
   template = <<EOF
-#!/bin/bash -xe
-kubeadm token create --print-join-command
-kubeadm join --discovery-token abcdef.1234567890abcdef --discovery-token-ca-cert-hash sha256:1234..cdef 1.2.3.4:6443
+#!/bin/bash
+set -euo pipefail
+# Retrieve short-lived join parameters securely from AWS SSM Parameter Store at runtime:
+# kubeadm join "$${CONTROL_PLANE_ENDPOINT}" \
+#   --token "$${KUBEADM_JOIN_TOKEN}" \
+#   --discovery-token-ca-cert-hash "sha256:$${KUBEADM_CA_CERT_HASH}"
 EOF
 }

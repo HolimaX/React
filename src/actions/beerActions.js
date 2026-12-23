@@ -1,12 +1,17 @@
 import { beerActionTypes as actionTypes } from "./types";
+import {
+  isValidS3BucketName,
+  sanitizeLogUrl,
+  sanitizePathSegment,
+  sanitizePositiveInt,
+  sanitizeS3KeySegment,
+  sanitizeSearchQuery,
+  sanitizeUrl
+} from "../utils/security";
 
-// Safe optional AWS reference for platformapps telemetry fallback
+// Optional browser AWS SDK reference for PlatformApps telemetry fallback.
+// Avoid static AWS keys in REACT_APP_* variables; prefer Cognito/STS credentials or presigned URLs.
 const AWS = typeof window !== 'undefined' && window.AWS ? window.AWS : null;
-
-// TODO: Move Utilities to seperate location
-const replaceCharacters = (str) => {
-  return str.replace(/\./g, '_').replace(/@/g, '-at-');
-};
 
 const formatDate = (date) => {
   const day = String(date.getDate()).padStart(2, '0');
@@ -15,20 +20,47 @@ const formatDate = (date) => {
   return `${day}${month}${year}`;
 };
 
-// TODO: Add complete support for Standard and Premium NPM module loading to provide Pro features
-// See https://github.com/HolimaX/React/issues/8 ( EDU-1 )
-// See https://stackoverflow.com/questions/47444672/how-do-i-access-a-modules-method-in-react-from-another-module
-// See https://stackoverflow.com/questions/61238680/access-to-fetch-at-from-origin-http-localhost3000-has-been-blocked-by-cors
 const getPcdBaseUrl = (pcd_url) => {
-  const base = pcd_url || process.env.REACT_APP_PCD_PATH || 'https://api.example.com/';
-  return base.endsWith('/') ? base : `${base}/`;
+  const candidate = pcd_url || process.env.REACT_APP_PCD_PATH || 'https://api.example.com/';
+  const safe = sanitizeUrl(candidate, {
+    allowHttpLocalhost: process.env.NODE_ENV !== 'production',
+    fallback: 'https://api.example.com/'
+  });
+  return safe.endsWith('/') ? safe : `${safe}/`;
 };
 
 // PlatformApps Circuit Breaker and Resilient Retry Mechanism
 const MAX_RETRIES = 10;
 const RETRY_DELAY = 5000; // 5 seconds
+const REQUEST_TIMEOUT_MS = 10000; // 10 seconds
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const safeFetchJson = async (url, { credentials = 'omit' } = {}) => {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
+
+  try {
+    const fetchOptions = {
+      credentials,
+      referrerPolicy: 'no-referrer',
+      headers: { Accept: 'application/json' }
+    };
+    if (controller) {
+      fetchOptions.signal = controller.signal;
+    }
+
+    const res = await fetch(url, fetchOptions);
+    if (!res || !res.ok) {
+      throw new Error(`HTTP ${res ? res.status : 'NETWORK'}`);
+    }
+    return await res.json();
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+};
 
 let isPlatformAppsHalted = false;
 
@@ -37,22 +69,21 @@ const fetchPlatformAppsWithRetry = async (url, maxAttempts = MAX_RETRIES) => {
     throw new Error("PlatformApps API requests are halted due to previous permanent failure.");
   }
 
+  const safeLogTarget = sanitizeLogUrl(url);
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      return await safeFetchJson(url, { credentials: 'omit' });
     } catch (error) {
       lastError = error;
 
       if (attempt === maxAttempts) {
-        console.error(`[FINAL ATTEMPT ${attempt}/${maxAttempts}] Permanently failed: ${url}. Error: ${error.message}`);
+        console.error(`[FINAL ATTEMPT ${attempt}/${maxAttempts}] Permanently failed: ${safeLogTarget}. Error: ${error.message}`);
         isPlatformAppsHalted = true; // Trip the circuit breaker for platformapps
         break;
       }
 
-      console.warn(`[Attempt ${attempt}/${maxAttempts}] Failed: ${url}. Retrying in ${RETRY_DELAY / 1000}s...`);
+      console.warn(`[Attempt ${attempt}/${maxAttempts}] Failed: ${safeLogTarget}. Retrying in ${RETRY_DELAY / 1000}s...`);
       await sleep(RETRY_DELAY);
     }
   }
@@ -61,49 +92,53 @@ const fetchPlatformAppsWithRetry = async (url, maxAttempts = MAX_RETRIES) => {
 
 // PlatformApps Action Creators
 export const fetchPlatformApps = (page = 1, pcd_url = process.env.REACT_APP_PCD_PATH) => async (dispatch, getState) => {
-  if (page === 1) isPlatformAppsHalted = false; // Reset circuit breaker on page 1
+  const safePage = sanitizePositiveInt(page, 1);
+  if (safePage === 1) isPlatformAppsHalted = false; // Reset circuit breaker on page 1
 
   const state = (getState && getState().beer) || {};
-  if (state.isLoading || isPlatformAppsHalted) return;
+  if (state.isPlatformAppsLoading || isPlatformAppsHalted) return;
 
   dispatch({ type: actionTypes.FETCHING_PLATFORMAPPS, payload: { isLoading: true } });
 
   try {
     const baseUrl = getPcdBaseUrl(pcd_url);
     const url = `${baseUrl}api/people`;
-    const platformapps = await fetchPlatformAppsWithRetry(url);
+    const data = await fetchPlatformAppsWithRetry(url);
+    const platformapps = Array.isArray(data) ? data : [];
     dispatch({
       type: actionTypes.FETCH_PLATFORMAPPS,
-      payload: { platformapps, page, isLoading: false, error: null }
+      payload: { platformapps, page: safePage, isLoading: false, error: null }
     });
-  } catch (error) {
-    console.error("fetchPlatformApps failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("fetchPlatformApps failed permanently after max retries.");
     dispatch({
       type: actionTypes.FETCH_PLATFORMAPPS,
-      payload: { platformapps: [], page, isLoading: false, error: "Failed to load platform applications." }
+      payload: { platformapps: [], page: safePage, isLoading: false, error: "Failed to load platform applications." }
     });
   }
 };
 
 export const fetchMorePlatformApps = (page, pcd_url = process.env.REACT_APP_PCD_PATH) => async (dispatch, getState) => {
+  const safePage = sanitizePositiveInt(page, 1);
   const state = (getState && getState().beer) || {};
-  if (state.isLoading || isPlatformAppsHalted) return;
+  if (state.isPlatformAppsLoading || isPlatformAppsHalted) return;
 
   dispatch({ type: actionTypes.FETCHING_PLATFORMAPPS, payload: { isLoading: true } });
 
   try {
     const baseUrl = getPcdBaseUrl(pcd_url);
-    const url = `${baseUrl}api/people/${page}`;
-    const platformapps = await fetchPlatformAppsWithRetry(url);
+    const url = `${baseUrl}api/people/${safePage}`;
+    const data = await fetchPlatformAppsWithRetry(url);
+    const platformapps = Array.isArray(data) ? data : [];
     dispatch({
       type: actionTypes.FETCH_MORE_PLATFORMAPPS,
-      payload: { platformapps, page, isLoading: false, error: null }
+      payload: { platformapps, page: safePage, isLoading: false, error: null }
     });
-  } catch (error) {
-    console.error("fetchMorePlatformApps failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("fetchMorePlatformApps failed permanently after max retries.");
     dispatch({
       type: actionTypes.FETCH_MORE_PLATFORMAPPS,
-      payload: { platformapps: [], page, isLoading: false, error: "Failed to load more platform applications." }
+      payload: { platformapps: [], page: safePage, isLoading: false, error: "Failed to load more platform applications." }
     });
   }
 };
@@ -111,20 +146,24 @@ export const fetchMorePlatformApps = (page, pcd_url = process.env.REACT_APP_PCD_
 export const searchPlatformapps = (keyword, pcd_url = process.env.REACT_APP_PCD_PATH) => async (dispatch, getState) => {
   isPlatformAppsHalted = false; // Reset circuit breaker on search
 
-  if ((getState && getState().beer?.isLoading) || isPlatformAppsHalted) return;
+  const safeKeyword = sanitizeSearchQuery(keyword);
+  if (!safeKeyword) return;
+
+  if ((getState && getState().beer?.isPlatformAppsLoading) || isPlatformAppsHalted) return;
 
   dispatch({ type: actionTypes.FETCHING_PLATFORMAPPS, payload: { isLoading: true } });
 
   try {
     const baseUrl = getPcdBaseUrl(pcd_url);
-    const url = `${baseUrl}api/people/${encodeURIComponent(keyword)}`;
-    const platformapps = await fetchPlatformAppsWithRetry(url);
+    const url = `${baseUrl}api/people/${encodeURIComponent(safeKeyword)}`;
+    const data = await fetchPlatformAppsWithRetry(url);
+    const platformapps = Array.isArray(data) ? data : [];
     dispatch({
       type: actionTypes.SEARCH_PLATFORMAPPS,
       payload: { platformapps, isLoading: false, error: null }
     });
-  } catch (error) {
-    console.error("searchPlatformapps failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("searchPlatformapps failed permanently after max retries.");
     dispatch({
       type: actionTypes.SEARCH_PLATFORMAPPS,
       payload: { platformapps: [], isLoading: false, error: "Failed to search platform applications." }
@@ -139,50 +178,58 @@ export const handleFavouritePlatformapps = platformapp => dispatch =>
   });
 
 export const displayPlatformapp = (platformapp, pcd_url = process.env.REACT_APP_PCD_PATH) => async (dispatch, getState) => {
-  if ((getState && getState().beer?.isLoading) || isPlatformAppsHalted) return;
+  if (!platformapp || typeof platformapp !== 'object') return;
+  if ((getState && getState().beer?.isPlatformAppsLoading) || isPlatformAppsHalted) return;
 
   dispatch({ type: actionTypes.FETCHING_PLATFORMAPPS, payload: { isLoading: true } });
 
   try {
     const baseUrl = getPcdBaseUrl(pcd_url);
-    const id = platformapp.voteid || platformapp.id || '';
-    const url = `${baseUrl}api/people/${encodeURIComponent(id)}`;
-    const platformapps = await fetchPlatformAppsWithRetry(url);
+    const rawId = platformapp.voteid || platformapp.id || '';
+    const safeId = sanitizePathSegment(rawId);
+    const url = `${baseUrl}api/people/${encodeURIComponent(safeId)}`;
+    const data = await fetchPlatformAppsWithRetry(url);
+    const platformapps = Array.isArray(data) ? data : [];
 
     let selected = { ...platformapp, similar: platformapps };
     dispatch({
       type: actionTypes.DISPLAY_PLATFORMAPP,
       payload: { selected, isLoading: false }
     });
-  } catch (error) {
-    console.warn("API displayPlatformapp failed, checking S3 fallback:", error);
+  } catch (_error) {
+    console.warn("API displayPlatformapp failed, checking S3 fallback.");
 
-    if (AWS && process.env.REACT_APP_S3_BUCKET) {
+    const s3Bucket = (process.env.REACT_APP_S3_BUCKET || '').trim();
+    if (AWS && isValidS3BucketName(s3Bucket)) {
       try {
         const s3 = new AWS.S3();
         const user = (getState && getState().user) || {};
         const email = user.email_verified || user.email || 'default';
+        const safePrefix = sanitizeS3KeySegment(email, 'default');
+        const rawSuffix = (process.env.REACT_APP_S3_FALLBACK_SUFFIX || 'mockuser_chart_sleep.json').trim();
+        const safeSuffix = sanitizePathSegment(rawSuffix, 64) || 'mockuser_chart_sleep.json';
         const params = {
-          Bucket: process.env.REACT_APP_S3_BUCKET,
-          Key: `${replaceCharacters(email)}/${formatDate(new Date())}_mockuser_chart_sleep.json`
+          Bucket: s3Bucket,
+          Key: `${safePrefix}/${formatDate(new Date())}_${safeSuffix}`
         };
 
         s3.getObject(params, (err, data) => {
           if (err) {
-            console.warn("S3 fallback failed:", err);
+            console.warn("S3 fallback failed.");
             dispatch({
               type: actionTypes.DISPLAY_PLATFORMAPP,
               payload: { selected: platformapp, isLoading: false }
             });
           } else {
             try {
-              const platformapps = JSON.parse(data.Body.toString('utf-8'));
+              const parsed = JSON.parse(data.Body.toString('utf-8'));
+              const platformapps = Array.isArray(parsed) ? parsed : [];
               let selected = { ...platformapp, similar: platformapps };
               dispatch({
                 type: actionTypes.DISPLAY_PLATFORMAPP,
                 payload: { selected, isLoading: false }
               });
-            } catch (parseErr) {
+            } catch (_parseErr) {
               dispatch({
                 type: actionTypes.DISPLAY_PLATFORMAPP,
                 payload: { selected: platformapp, isLoading: false }
@@ -191,8 +238,8 @@ export const displayPlatformapp = (platformapp, pcd_url = process.env.REACT_APP_
           }
         });
         return;
-      } catch (s3InitErr) {
-        console.warn("AWS S3 initialization error:", s3InitErr);
+      } catch (_s3InitErr) {
+        console.warn("AWS S3 initialization error.");
       }
     }
 
@@ -211,22 +258,21 @@ const fetchWithRetry = async (url, maxAttempts = MAX_RETRIES) => {
     throw new Error("API requests are halted due to previous permanent failure.");
   }
 
+  const safeLogTarget = sanitizeLogUrl(url);
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      return await safeFetchJson(url, { credentials: 'omit' });
     } catch (error) {
       lastError = error;
-      
+
       if (attempt === maxAttempts) {
-        console.error(`[FINAL ATTEMPT ${attempt}/${maxAttempts}] Permanently failed: ${url}. Error: ${error.message}`);
+        console.error(`[FINAL ATTEMPT ${attempt}/${maxAttempts}] Permanently failed: ${safeLogTarget}. Error: ${error.message}`);
         isApiHalted = true; // Trip the circuit breaker
         break;
       }
 
-      console.warn(`[Attempt ${attempt}/${maxAttempts}] Failed: ${url}. Retrying in ${RETRY_DELAY / 1000}s...`);
+      console.warn(`[Attempt ${attempt}/${maxAttempts}] Failed: ${safeLogTarget}. Retrying in ${RETRY_DELAY / 1000}s...`);
       await sleep(RETRY_DELAY);
     }
   }
@@ -234,7 +280,8 @@ const fetchWithRetry = async (url, maxAttempts = MAX_RETRIES) => {
 };
 
 export const fetchBeers = (page = 1) => async (dispatch, getState) => {
-  if (page === 1) isApiHalted = false; // Reset circuit breaker on a fresh page 1 load
+  const safePage = sanitizePositiveInt(page, 1);
+  if (safePage === 1) isApiHalted = false; // Reset circuit breaker on a fresh page 1 load
 
   const state = (getState && getState().beer) || {};
   // Guard: Stop if already loading, if circuit is broken, or if we have an error
@@ -243,22 +290,24 @@ export const fetchBeers = (page = 1) => async (dispatch, getState) => {
   dispatch({ type: actionTypes.FETCHING_BEERS, payload: { isLoading: true } });
 
   try {
-    const url = `https://api.punkapi.com/v2/beers?page=${page}`;
-    const beers = await fetchWithRetry(url);
+    const url = `https://api.punkapi.com/v2/beers?page=${safePage}`;
+    const data = await fetchWithRetry(url);
+    const beers = Array.isArray(data) ? data : [];
     dispatch({
       type: actionTypes.FETCH_BEERS,
-      payload: { beers, page, isLoading: false, error: null }
+      payload: { beers, page: safePage, isLoading: false, error: null }
     });
-  } catch (error) {
-    console.error("fetchBeers failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("fetchBeers failed permanently after max retries.");
     dispatch({
       type: actionTypes.FETCH_BEERS,
-      payload: { beers: [], page, isLoading: false, error: "Failed to load beers after several attempts." }
+      payload: { beers: [], page: safePage, isLoading: false, error: "Failed to load beers after several attempts." }
     });
   }
 };
 
 export const fetchMoreBeers = page => async (dispatch, getState) => {
+  const safePage = sanitizePositiveInt(page, 1);
   const state = (getState && getState().beer) || {};
   // Guard: Prevent Page 2+ from starting if the circuit is broken
   if (state.isLoading || state.error || isApiHalted) return;
@@ -266,23 +315,27 @@ export const fetchMoreBeers = page => async (dispatch, getState) => {
   dispatch({ type: actionTypes.FETCHING_BEERS, payload: { isLoading: true } });
 
   try {
-    const url = `https://api.punkapi.com/v2/beers?page=${page}`;
-    const beers = await fetchWithRetry(url);
+    const url = `https://api.punkapi.com/v2/beers?page=${safePage}`;
+    const data = await fetchWithRetry(url);
+    const beers = Array.isArray(data) ? data : [];
     dispatch({
       type: actionTypes.FETCH_MORE_BEERS,
-      payload: { beers, page, isLoading: false, error: null }
+      payload: { beers, page: safePage, isLoading: false, error: null }
     });
-  } catch (error) {
-    console.error("fetchMoreBeers failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("fetchMoreBeers failed permanently after max retries.");
     dispatch({
       type: actionTypes.FETCH_MORE_BEERS,
-      payload: { beers: [], page, isLoading: false, error: "Failed to load more data." }
+      payload: { beers: [], page: safePage, isLoading: false, error: "Failed to load more data." }
     });
   }
 };
 
 export const searchBeers = keyword => async (dispatch, getState) => {
   isApiHalted = false; // Reset circuit breaker when user performs a new search
+
+  const safeKeyword = sanitizeSearchQuery(keyword);
+  if (!safeKeyword) return;
 
   // Prevent multiple simultaneous searches
   if ((getState && getState().beer?.isLoading) || isApiHalted) return;
@@ -291,14 +344,15 @@ export const searchBeers = keyword => async (dispatch, getState) => {
   dispatch({ type: actionTypes.FETCHING_BEERS, payload: { isLoading: true } });
 
   try {
-    const url = `https://api.punkapi.com/v2/beers?beer_name=${encodeURIComponent(keyword)}`;
-    const beers = await fetchWithRetry(url);
+    const url = `https://api.punkapi.com/v2/beers?beer_name=${encodeURIComponent(safeKeyword)}`;
+    const data = await fetchWithRetry(url);
+    const beers = Array.isArray(data) ? data : [];
     dispatch({
       type: actionTypes.SEARCH_BEERS,
       payload: { beers, isLoading: false }
     });
-  } catch (error) {
-    console.error("searchBeers failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("searchBeers failed permanently after max retries.");
     dispatch({ type: actionTypes.SEARCH_BEERS, payload: { beers: [], isLoading: false } });
   }
 };
@@ -310,6 +364,7 @@ export const handleFavourite = beer => dispatch =>
   });
 
 export const displayBeer = beer => async (dispatch, getState) => {
+  if (!beer || typeof beer !== 'object') return;
   // Prevent details fetch if circuit is broken
   if ((getState && getState().beer?.isLoading) || isApiHalted) return;
 
@@ -317,19 +372,28 @@ export const displayBeer = beer => async (dispatch, getState) => {
   dispatch({ type: actionTypes.FETCHING_BEERS, payload: { isLoading: true } });
 
   try {
-    // fetch similar beers based on their yeast ingredient
-    const yeast = encodeURIComponent(beer.ingredients.yeast);
-    const url = `https://api.punkapi.com/v2/beers?per_page=3&yeast=${yeast}`;
-    const beers = await fetchWithRetry(url);
-    
+    const rawYeast = beer.ingredients?.yeast;
+    const safeYeast = sanitizeSearchQuery(rawYeast || '');
+    if (!safeYeast) {
+      dispatch({
+        type: actionTypes.DISPLAY_BEER,
+        payload: { selected: { ...beer, similar: [] }, isLoading: false }
+      });
+      return;
+    }
+
+    const url = `https://api.punkapi.com/v2/beers?per_page=3&yeast=${encodeURIComponent(safeYeast)}`;
+    const data = await fetchWithRetry(url);
+    const beers = Array.isArray(data) ? data : [];
+
     // compose selected beer and similar beers into bundle
     let selected = { ...beer, similar: beers };
     dispatch({
       type: actionTypes.DISPLAY_BEER,
       payload: { selected, isLoading: false }
     });
-  } catch (error) {
-    console.error("displayBeer failed permanently after max retries:", error);
+  } catch (_error) {
+    console.error("displayBeer failed permanently after max retries.");
     dispatch({
       type: actionTypes.DISPLAY_BEER,
       payload: { selected: beer, isLoading: false }

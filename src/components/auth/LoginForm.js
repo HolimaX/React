@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useOktaAuth } from '@okta/okta-react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBeer, faEnvelope, faLock } from '@fortawesome/free-solid-svg-icons';
+
+const GENERIC_AUTH_ERROR = 'Login failed. Please verify your credentials and try again.';
 
 const LoginForm = () => {
   const { oktaAuth } = useOktaAuth();
@@ -10,32 +12,64 @@ const LoginForm = () => {
   const [error, setError] = useState(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Clear credentials from component state on unmount
+  useEffect(() => () => {
+    setPassword('');
+    setSessionToken(null);
+  }, []);
+
+  const handleOidcRedirect = () => {
+    setError(null);
+    if (oktaAuth?.signInWithRedirect) {
+      Promise.resolve(oktaAuth.signInWithRedirect()).catch(() => {
+        setError('Unable to initiate Okta OIDC sign-in. Please verify authentication configuration.');
+      });
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     setError(null);
 
-    if (oktaAuth?.signInWithCredentials) {
-      oktaAuth.signInWithCredentials({
-        username,
-        password
-      })
-        .then(res => setSessionToken(res.sessionToken))
-        .catch(err => {
-          setError(err.message || 'Login failed. Please verify your credentials.');
-          console.error('Okta Sign-In Error:', err);
-        });
-    } else if (oktaAuth?.signIn) {
-      oktaAuth.signIn({
-        username,
-        password
-      })
-        .then(res => setSessionToken(res.sessionToken))
-        .catch(err => {
-          setError(err.message || 'Login failed. Please verify your credentials.');
-          console.error('Okta Sign-In Error:', err);
-        });
+    const trimmedUsername = username.trim();
+    if (!trimmedUsername || !password) {
+      setError('Please enter both username and password.');
+      return;
     }
+
+    const signInFn = oktaAuth?.signInWithCredentials || oktaAuth?.signIn;
+    if (!signInFn) {
+      setError('Authentication provider is unavailable in this environment.');
+      return;
+    }
+
+    const submittedPassword = password;
+    // Clear password immediately from React state after capturing for submission
+    setPassword('');
+    setIsSubmitting(true);
+
+    Promise.resolve(
+      signInFn.call(oktaAuth, {
+        username: trimmedUsername,
+        password: submittedPassword
+      })
+    )
+      .then((res) => {
+        if (res && res.sessionToken) {
+          setSessionToken(res.sessionToken);
+        } else {
+          setError(GENERIC_AUTH_ERROR);
+        }
+      })
+      .catch(() => {
+        // Show a generic login error without exposing identity provider internals
+        setError(GENERIC_AUTH_ERROR);
+      })
+      .finally(() => {
+        setIsSubmitting(false);
+      });
   };
 
   const handleUsernameChange = (e) => setUsername(e.target.value);
@@ -68,7 +102,7 @@ const LoginForm = () => {
             </div>
 
             <div className="card-body px-4">
-              <form onSubmit={handleSubmit}>
+              <form onSubmit={handleSubmit} noValidate>
                 <div className="mb-3">
                   <label htmlFor="username" className="form-label small text-muted">Username:</label>
                   <div className="input-group input-group-alternative">
@@ -80,6 +114,7 @@ const LoginForm = () => {
                       id="username"
                       name="username"
                       autoComplete="username"
+                      maxLength={254}
                       value={username}
                       onChange={handleUsernameChange}
                       required
@@ -98,6 +133,7 @@ const LoginForm = () => {
                       id="password"
                       name="password"
                       autoComplete="current-password"
+                      maxLength={128}
                       value={password}
                       onChange={handlePasswordChange}
                       required
@@ -106,14 +142,31 @@ const LoginForm = () => {
                 </div>
 
                 <div className="text-center mb-3">
-                  <button type="submit" id="submit" className="btn btn-warning w-100 shadow-sm py-2 fw-bold text-uppercase">
+                  <button
+                    type="submit"
+                    id="submit"
+                    disabled={isSubmitting}
+                    className="btn btn-warning w-100 shadow-sm py-2 fw-bold text-uppercase"
+                  >
                     Login
                   </button>
                 </div>
 
+                {oktaAuth?.signInWithRedirect && (
+                  <div className="text-center mb-3">
+                    <button
+                      type="button"
+                      onClick={handleOidcRedirect}
+                      className="btn btn-outline-dark w-100 py-2 fw-semibold"
+                    >
+                      Sign in with Okta (OIDC / PKCE)
+                    </button>
+                  </div>
+                )}
+
                 <div className="text-center mt-3">
                   <p className="small text-muted mb-0">
-                    Don't have an account?{' '}
+                    Don&apos;t have an account?{' '}
                     <Link to="/register" className="text-warning fw-bold">Register here</Link>
                   </p>
                 </div>

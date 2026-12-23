@@ -4,10 +4,10 @@ import { connect } from "react-redux";
 import { useOktaAuth } from '@okta/okta-react';
 
 import AdSense from 'react-adsense';
-import { 
-  FacebookShareButton, 
-  LinkedinShareButton, 
-  TelegramShareButton, 
+import {
+  FacebookShareButton,
+  LinkedinShareButton,
+  TelegramShareButton,
   TwitterShareButton,
   FacebookIcon,
   LinkedinIcon,
@@ -19,6 +19,12 @@ import { fetchBeers, fetchMoreBeers, fetchPlatformApps, fetchMorePlatformApps } 
 import Search from "./search";
 import Beers from "./beers";
 import gitInfo from './../gitInfo.json';
+import config from "../app.config";
+import { sanitizeShareUrl } from "../utils/security";
+import { unwrapDefault } from "../utils/interop";
+
+const AdSenseResolved = unwrapDefault(AdSense);
+const AdSenseGoogle = AdSenseResolved && AdSenseResolved.Google ? AdSenseResolved.Google : null;
 
 const Home = ({
   beers,
@@ -37,8 +43,9 @@ const Home = ({
   const [isGivingUp, setIsGivingUp] = useState(false);
 
   useEffect(() => {
-    // load platformapps and beers if none are found in state
-    if (platformapps && platformapps.length === 0) {
+    // Load platformapps when a real PCD gateway is configured (or in test environments)
+    const shouldLoadPlatformApps = config.isPcdConfigured || process.env.NODE_ENV === 'test';
+    if (shouldLoadPlatformApps && platformapps && platformapps.length === 0) {
       fetchPlatformApps(page);
     }
     if (beers && beers.length === 0) {
@@ -80,7 +87,7 @@ const Home = ({
       document.documentElement.offsetHeight - 100
     ) {
       fetchMoreBeers(page);
-      if (fetchMorePlatformApps) {
+      if (fetchMorePlatformApps && (config.isPcdConfigured || process.env.NODE_ENV === 'test')) {
         fetchMorePlatformApps(page);
       }
     }
@@ -92,6 +99,9 @@ const Home = ({
   }, [onScroll]);
 
   const enableAds = process.env.REACT_APP_ENABLE_ADS === 'true';
+  const shareUrl = sanitizeShareUrl(
+    typeof window !== 'undefined' && window.location ? window.location.href : ''
+  );
 
   return (
     <>
@@ -102,7 +112,7 @@ const Home = ({
               <h1 className="font-weight-bold">
                 Beer Bank | {authState?.isAuthenticated ? 'The Personalized Cloud Dashboard' : 'The Cloud Dashboard'} {process.env.REACT_APP_VERSION || ''}
               </h1>
-              {gitInfo && (
+              {gitInfo && gitInfo.remoteRepoPath && (
                 <p className="d-block small text-dark mb-1">
                   {gitInfo.remoteRepoPath} (Supported apps: {gitInfo.branch}/{gitInfo.shortHash})
                 </p>
@@ -112,10 +122,10 @@ const Home = ({
           </div>
           <Search />
           <div className="d-flex justify-content-center gap-2 mt-3" role="group" aria-label="Share this page">
-            <TwitterShareButton url={window.location.href} aria-label="Share on Twitter"><TwitterIcon size={32} round /></TwitterShareButton>
-            <FacebookShareButton url={window.location.href} aria-label="Share on Facebook"><FacebookIcon size={32} round /></FacebookShareButton>
-            <TelegramShareButton url={window.location.href} aria-label="Share on Telegram"><TelegramIcon size={32} round /></TelegramShareButton>
-            <LinkedinShareButton url={window.location.href} aria-label="Share on LinkedIn"><LinkedinIcon size={32} round /></LinkedinShareButton>
+            <TwitterShareButton url={shareUrl} aria-label="Share on Twitter"><TwitterIcon size={32} round /></TwitterShareButton>
+            <FacebookShareButton url={shareUrl} aria-label="Share on Facebook"><FacebookIcon size={32} round /></FacebookShareButton>
+            <TelegramShareButton url={shareUrl} aria-label="Share on Telegram"><TelegramIcon size={32} round /></TelegramShareButton>
+            <LinkedinShareButton url={shareUrl} aria-label="Share on LinkedIn"><LinkedinIcon size={32} round /></LinkedinShareButton>
           </div>
         </div>
       </header>
@@ -130,9 +140,9 @@ const Home = ({
         retryCount={attempts}
       />
 
-      {enableAds && process.env.REACT_APP_GADS_ID && (
+      {enableAds && process.env.REACT_APP_GADS_ID && AdSenseGoogle && (
         <div className="container text-center my-4">
-          <AdSense.Google
+          <AdSenseGoogle
             client={process.env.REACT_APP_GADS_ID}
             slot={process.env.REACT_APP_GADS_SLOT || ''}
             style={{ display: 'block' }}
@@ -171,4 +181,3 @@ export default connect(
   mapStateToProps,
   { fetchBeers, fetchMoreBeers, fetchPlatformApps, fetchMorePlatformApps }
 )(Home);
-

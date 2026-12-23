@@ -23,16 +23,21 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Compiled files
+# Compiled & bytecode files
 *.tfstate
 *.tfstate.backup
+__pycache__/
+*.pyc
+*.pyo
+*.tfplan
 
 # Module directory
 .terraform/
 
-# Sensitive Files
+# Sensitive & backup files
 .terraformconfig/variables.tf
 node_modules
 src/gitInfo.json
 .npmrc
+package-lock.backup.json
 docs/FEATURE_MATURITY.md

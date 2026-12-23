@@ -1,23 +1,6 @@
 import path from 'path';
 import { execSync } from 'child_process';
-
-jest.mock('@okta/okta-react', () => ({
-  useOktaAuth: () => ({
-    authState: { isAuthenticated: false },
-    oktaAuth: {
-      signOut: jest.fn(),
-      signInWithRedirect: jest.fn()
-    }
-  }),
-  LoginCallback: () => <div>LoginCallback</div>,
-  withAuth: (Component) => Component
-}));
-
-jest.mock('react-ga4', () => ({
-  send: jest.fn(),
-  initialize: jest.fn()
-}));
-
+import pkg from '../package.json';
 import {
   myFunction,
   componentIdentityDescriptionAH,
@@ -27,6 +10,7 @@ import {
   rootReducer,
   store,
   appConfig,
+  securityUtils,
   Home,
   Dashboard,
   Favourites,
@@ -45,6 +29,23 @@ import {
   verifyPcdAccess
 } from './index.lib';
 
+jest.mock('@okta/okta-react', () => ({
+  useOktaAuth: () => ({
+    authState: { isAuthenticated: false },
+    oktaAuth: {
+      signOut: jest.fn(),
+      signInWithRedirect: jest.fn()
+    }
+  }),
+  LoginCallback: () => <div>LoginCallback</div>,
+  withAuth: (Component) => Component
+}));
+
+jest.mock('react-ga4', () => ({
+  send: jest.fn(),
+  initialize: jest.fn()
+}));
+
 const rootDir = path.resolve(__dirname, '..');
 
 describe('Library Module Integration & Exports', () => {
@@ -58,16 +59,21 @@ describe('Library Module Integration & Exports', () => {
       );
       expect(result).toBeDefined();
       expect(result.name).toBe('@HolimaX/beerbank');
-      expect(result.version).toBe('0.1.26');
+      expect(result.version).toBe(pkg.version);
+      expect(result.author).toBe('Linards Liepins (HolimaX)');
+      expect(result.license).toBe('MIT');
       expect(result.tier).toBe('Cloud Dashboard (CD) Foundation');
       expect(result.isPcdAuthorized).toBe(false);
       expect(result.status).toBe('active');
       expect(result.initialized).toBe(true);
+      expect(result.compliance).toBeDefined();
+      expect(result.compliance.securityBaseline).toBeDefined();
       expect(Array.isArray(result.capabilities)).toBe(true);
       expect(result.capabilities).toContain('catalog-browsing');
       expect(result.capabilities).toContain('debounced-search');
       expect(result.capabilities).toContain('platformapps-telemetry');
       expect(result.capabilities).toContain('wcag-2.2-aa-aaa-compliance');
+      expect(result.capabilities).toContain('hardened-security-controls');
 
       infoSpy.mockRestore();
     });
@@ -107,12 +113,19 @@ describe('Library Module Integration & Exports', () => {
       expect(result.pcdEntitlement.authorized).toBe(false);
     });
 
-    it('should support passing safe custom options while preserving core security fields', () => {
-      const result = myFunction({ customFeature: 'custom-val', debug: true });
+    it('should support passing safe custom options while preserving core security fields and blocking prototype pollution', () => {
+      const result = myFunction({
+        customFeature: 'custom-val',
+        debug: true,
+        initialized: false,
+        author: 'spoofed'
+      });
       expect(result.customFeature).toBe('custom-val');
       expect(result.debug).toBe(true);
       expect(result.name).toBe('@HolimaX/beerbank');
-      expect(result.version).toBe('0.1.26');
+      expect(result.version).toBe(pkg.version);
+      expect(result.initialized).toBe(true);
+      expect(result.author).toBe('Linards Liepins (HolimaX)');
     });
   });
 
@@ -140,13 +153,13 @@ describe('Library Module Integration & Exports', () => {
   });
 
   describe('componentIdentityDescriptionAH Helper', () => {
-    it('should render standard identity HTML description', () => {
+    it('should render standard identity HTML description safely', () => {
       const output = componentIdentityDescriptionAH('v1.0.0', 'BeerCatalog');
       expect(output).toBe('<div>v1.0.0</div><div>BeerCatalog</div><div><p>This functionality is not yet supported!</p></div>');
     });
   });
 
-  describe('Core Redux Actions and Reducers Exports', () => {
+  describe('Core Redux Actions, Security Utils and Reducers Exports', () => {
     it('should export all key action creators as functions', () => {
       expect(typeof fetchBeers).toBe('function');
       expect(typeof fetchPlatformApps).toBe('function');
@@ -158,6 +171,15 @@ describe('Library Module Integration & Exports', () => {
       expect(typeof beerActions.fetchMorePlatformApps).toBe('function');
       expect(typeof beerActions.searchPlatformapps).toBe('function');
       expect(typeof beerActions.displayPlatformapp).toBe('function');
+    });
+
+    it('should export securityUtils helpers for PCD and integrators', () => {
+      expect(securityUtils).toBeDefined();
+      expect(typeof securityUtils.escapeHtml).toBe('function');
+      expect(typeof securityUtils.sanitizeUrl).toBe('function');
+      expect(typeof securityUtils.sanitizeRelativeRedirectUri).toBe('function');
+      expect(typeof securityUtils.validatePasswordPolicy).toBe('function');
+      expect(typeof securityUtils.getAllowedTokenStorage).toBe('function');
     });
 
     it('should export all action types', () => {
@@ -193,9 +215,10 @@ describe('Library Module Integration & Exports', () => {
       expect(RegistrationForm).toBeDefined();
     });
 
-    it('should export configuration object', () => {
+    it('should export configuration object with hardened token storage defaults', () => {
       expect(appConfig).toBeDefined();
       expect(appConfig.url).toBeDefined();
+      expect(appConfig.token_storage).toBe('memory');
     });
   });
 
@@ -207,8 +230,9 @@ describe('Library Module Integration & Exports', () => {
       });
 
       expect(output).toContain('@HolimaX/beerbank - Cloud Dashboard (CD) Foundation');
-      expect(output).toContain('Version: 0.1.26');
+      expect(output).toContain(`Version: ${pkg.version}`);
       expect(output).toContain('myFunction()');
+      expect(output).toContain('securityUtils:');
       expect(output).toContain('Exported Base Functions & Services:');
     });
 
@@ -218,6 +242,7 @@ describe('Library Module Integration & Exports', () => {
       expect(typeof cjsModule.myFunction).toBe('function');
       const meta = cjsModule.myFunction();
       expect(meta.name).toBe('@HolimaX/beerbank');
+      expect(meta.version).toBe(pkg.version);
       expect(meta.initialized).toBe(true);
     });
   });

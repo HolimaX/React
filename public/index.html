@@ -2,6 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Defense-in-depth CSP & Referrer Policy for static HTML delivery -->
+    <!-- Production HTTPS hosts should also deliver full HTTP response headers (HSTS, upgrade-insecure-requests, frame-ancestors, X-Content-Type-Options, Permissions-Policy) via public/_headers or reverse proxy configuration (docs/SECURITY_HEADERS.md) -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://www.googletagmanager.com https://www.google.com https://www.gstatic.com https://pagead2.googlesyndication.com; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; connect-src 'self' https://api.punkapi.com https://*.okta.com https://*.oktapreview.com https://www.google-analytics.com https://region1.google-analytics.com; frame-src 'self' https://www.google.com https://recaptcha.google.com https://*.okta.com https://*.oktapreview.com; object-src 'none'; base-uri 'self'; form-action 'self' https://*.okta.com https://*.oktapreview.com;"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <link rel="shortcut icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta content="Cloud Dashboard (CD) Foundation | Beer Bank" property="og:title" />
     <meta content="website" property="og:type" />
@@ -63,9 +70,6 @@
     </style>
   </head>
   <body>
-    <!-- WCAG 2.2 Criterion 2.4.1: Bypass Blocks (Skip to main content) -->
-    <a href="#main-content" class="skip-link">Skip to main content</a>
-
     <header role="banner" class="body-hero-card">
       <div class="container">
         <h1 id="hero-card-title">Cloud Dashboard (<abbr title="Cloud Dashboard">CD</abbr>) Foundation</h1>
@@ -79,7 +83,8 @@
       </div>
     </noscript>
     <div id="root">
-      <!-- Accessible pre-rendered landmark before React hydration -->
+      <!-- WCAG 2.2 Criterion 2.4.1: Pre-rendered skip-link and landmark replaced cleanly by React on hydration -->
+      <a href="#main-content" class="skip-link">Skip to main content</a>
       <main id="main-content" role="main" aria-label="Cloud Dashboard Application Content" style="min-height: 60vh;">
         <div class="container text-center py-5">
           <p class="text-muted">Loading Cloud Dashboard (CD) Foundation...</p>

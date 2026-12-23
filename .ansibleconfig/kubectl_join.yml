@@ -1,7 +1,25 @@
 ---
-- hosts: node
+- name: Join Kubernetes worker node to control plane securely
+  hosts: node
+  become: true
   tasks:
-    - name: Joining node to the master
-      command: kubeadm join <>:6443 --token <> --discovery-token-ca-cert-hash sha256:<>
-      args:
-        executable: /bin/bash
+    - name: Validate required kubeadm join parameters
+      ansible.builtin.assert:
+        that:
+          - kubeadm_control_plane_endpoint is defined
+          - kubeadm_join_token is defined
+          - kubeadm_ca_cert_hash is defined
+        fail_msg: "Provide kubeadm_control_plane_endpoint, kubeadm_join_token, and kubeadm_ca_cert_hash via Ansible Vault or extra vars."
+
+    - name: Joining node to the control plane
+      ansible.builtin.command:
+        argv:
+          - kubeadm
+          - join
+          - "{{ kubeadm_control_plane_endpoint }}"
+          - --token
+          - "{{ kubeadm_join_token }}"
+          - --discovery-token-ca-cert-hash
+          - "sha256:{{ kubeadm_ca_cert_hash }}"
+      no_log: true
+      changed_when: true

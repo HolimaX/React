@@ -1,4 +1,4 @@
-.TH "" "1" "October 2026" "0.1.26"
+.TH "" "1" "December 2026" "0.1.42"
 .SH "NAME"
 \fB\fRCloud Dashboard (CD) Foundation
 .P
@@ -14,6 +14,11 @@
 .br
 .UR ./docs/FEATURE_MATURITY.md
 .I ![Feature Maturity](https://img.shields.io/badge/Feature%20Maturity-Overview%20%26%20Matrix-blue.svg)
+.UE
+
+.br
+.UR ./docs/ADA_CASA_COMPLIANCE.md
+.I ![Security Hardened](https://img.shields.io/badge/Security-CASA%20%2F%20OWASP%20Aligned-success.svg)
 .UE
 
 .br
@@ -40,32 +45,55 @@
 .UR https://www.w3.org/TR/WCAG22/
 .I ![WCAG 2.2](https://img.shields.io/badge/WCAG%202.2-AA%20%26%20AAA%20Compliant-brightgreen.svg)
 .UE
-.SH Feature Maturity & Integrator Guide
+.SH Feature Maturity, Security Architecture & Integrator Guide
 .P
 For a comprehensive status overview and comparison between the public \fBCloud Dashboard (CD) Foundation\fR and the \fBPersonalized Cloud Dashboard (PCD)\fR tier, please refer to:
-.P
-👉 \fB
-.UR ./docs/FEATURE_MATURITY.md
+
+.RS 1
+.IP \(bu 2
+\fB.UR ./docs/FEATURE_MATURITY.md
 .I Feature Maturity Overview & CD/PCD Architectural Matrix
 .UE
 \fR
-.SS Key Modernization Highlights
+.IP \(bu 2
+\fB
+.UR ./docs/ADA_CASA_COMPLIANCE.md
+.I Security Architecture & HealthDash Ecosystem Integration
+.UE
+\fR
+.IP \(bu 2
+\fB
+.UR ./docs/SECURITY_HEADERS.md
+.I HTTP Security Headers Deployment Guide
+.UE
+\fR
+.IP \(bu 2
+\fB
+.UR ./SECURITY.md
+.I Security Policy
+.UE
+\fR
+
+.RE
+.SS Key Modernization & Security Highlights
 
 .RS 1
+.IP \(bu 2
+\fBHardened Security Baseline (CASA / MASA / OWASP Aligned)\fR: Centralized \fBsecurityUtils\fP (HTML escaping, strict HTTPS URL & relative redirect validation, prototype\-key guards, 12–128 char password bounds), Okta OIDC Authorization Code + PKCE with in\-memory token storage by default, strict CSP (\fBINLINE_RUNTIME_CHUNK=false\fP), \fBSameSite=Strict\fP + \fBSecure\fP cookies, fail\-closed \fB/profile\fP route guard, sanitized build metadata, automated CodeQL v4 + Gitleaks + CycloneDX SBOM CI gates, and hardened IaC templates\.
 .IP \(bu 2
 \fBReact 18 & Functional Architecture\fR: Full migration to React 18 hooks (\fBuseState\fP, \fBuseEffect\fP, \fBuseCallback\fP, \fBuseRef\fP) and \fBcreateRoot\fP\|\.
 .IP \(bu 2
 \fBReact Router v6\.30\.6\fR: Modern declarative routing (\fB<Routes>\fP, \fB<Route element={<\.\.\. />} />\fP, \fB<NavLink>\fP) with route\-level analytics and \fBaria\-current=&quot;page&quot;\fP state\.
 .IP \(bu 2
-\fBRedux 5, React\-Redux 9\.3 & Redux\-Thunk 3\fR: Streamlined state store with async circuit breaker retry loops (\fBisApiHalted\fP) protecting against external API flakiness\.
+\fBRedux 5, React\-Redux 9\.3 & Redux\-Thunk 3\fR: Streamlined state store (DevTools disabled in production) with async circuit breaker retry loops (\fBisApiHalted\fP) protecting against external API flakiness\.
 .IP \(bu 2
 \fBWCAG 2\.2 Level AA & AAA Compliance\fR: Full accessibility compliance across the HTML shell, styles, and React components, including bypass blocks (\fB\|\.skip\-link\fP), unobscured focus (\fBscroll\-padding\-top\fP/\fBbottom\fP for 2\.4\.11/2\.4\.12), 3px high\-contrast \fB:focus\-visible\fP indicators (2\.4\.13 AAA), 44x44px minimum target sizes (2\.5\.8 AA / 2\.5\.5 AAA), enhanced AAA contrast ratios (\fB>= 7:1\fP), full keyboard operability (\fBEnter\fP/\fBSpace\fP on catalog cards), \fB<abbr>\fP expansions (3\.1\.4 AAA), accessible authentication \fBautoComplete\fP tokens (1\.3\.5 AA / 3\.3\.8 AA / 3\.3\.9 AAA), and \fBprefers\-reduced\-motion\fP support (2\.3\.3 AAA)\.
 .IP \(bu 2
 \fBDebounced Search\fR: 500ms debounced catalog search component with query sanitization and accessible \fBrole=&quot;search&quot;\fP landmark\.
 .IP \(bu 2
-\fBPublic Repository Sanitization\fR: Zero hardcoded secrets, proprietary endpoints, or private cloud references\. All configuration is externalized via \fB\|\.env\fP\|\.
+\fBPublic Repository Sanitization\fR: Zero hardcoded secrets, proprietary endpoints, or private cloud references\. All configuration is externalized via \fB\|\.env\.example\fP (never commit \fB\|\.env\fP or \fB\|\.npmrc\fP)\.
 .IP \(bu 2
-\fBPlatformApps Preservation\fR: All \fBPLATFORMAPPS\fP telemetry and mock APIs native to HolimaX remain 100% intact and untouched\.
+\fBPlatformApps Preservation\fR: All \fBPLATFORMAPPS\fP telemetry and mock APIs native to HolimaX remain 100% intact and hardened\.
 
 .RE
 .SH Introduction
@@ -207,6 +235,9 @@ npm run publish
 .RE
 .P
 The publish script runs the package preparation steps, creates the package tarball, and publishes the current version with the \fBlatest\fP tag\. Each version must be unique; update the \fBversion\fP field in \fBpackage\.json\fP before publishing a version that has already been released\.
+.SS \fBnpm run security:check\fP
+.P
+Runs the automated \fBSecurity Hygiene Gate\fR (\fBscripts/security\-check\.js\fP), validating secret hygiene, CSP meta tags, version synchronization, static unsafe\-sink checks, ESM bundle integrity, and least\-privilege pinned CI/CD workflows\.
 .SS \fBnpm run generate:man\fP (or \fBnpm run man\fP)
 .P
 Compiles \fBREADME\.md\fP into standard UNIX roff/troff manual documentation format at \fBman/beerbank\.1\fP using \fBmarked\-man\fP\|\.
@@ -301,7 +332,7 @@ Add the package under \fBdependencies\fP or \fBoptionalDependencies\fP:
 .nf
 {
   "dependencies": {
-    "@HolimaX/beerbank": "^0\.1\.26"
+    "@HolimaX/beerbank": "^0\.1\.42"
   }
 }
 .fi
@@ -339,9 +370,13 @@ The package exports the following core primitives:
 
 .RS 1
 .IP \(bu 2
-\fBmyFunction(options)\fP: Base lifecycle initializer returning status, version, and capability flags\.
+\fBmyFunction(options)\fP: Base lifecycle initializer returning status, version, compliance metadata, and capability flags\.
 .IP \(bu 2
-\fBcomponentIdentityDescriptionAH(version, name)\fP: Component descriptor helper\.
+\fBverifyPcdAccess(user, authState)\fP: Strict Okta OIDC Pro/Premium entitlement validator (UI safeguard; backend JWT verification required)\.
+.IP \(bu 2
+\fBcomponentIdentityDescriptionAH(version, name)\fP: XSS\-safe component descriptor helper\.
+.IP \(bu 2
+\fBsecurityUtils\fP: Input sanitization, URL/redirect validation, password policy, and token\-storage helpers\.
 .IP \(bu 2
 \fBbeerActions\fP: Redux action creators (\fBfetchBeers\fP, \fBfetchBeersWithRetry\fP, \fBsearchBeers\fP, \fBhandleFavourite\fP, \fBfetchPlatformApps\fP, \fBfetchPlatformAppsWithRetry\fP, \fBsearchPlatformapps\fP, \fBdisplayPlatformapp\fP)\.
 .IP \(bu 2
@@ -389,4 +424,17 @@ for details\.
 As of now, the infrastructure automation (kubernetes pod) configuration is adjusted in case there is incoming function call from integrated applications\.
 .br
 This implementation is not aimed to \fB&#39;push&#39;\fP changes, but \fB&#39;pull&#39;\fP instead\.
+.SH Package Publishing & Authentication Security (\fB\|\.npmrc\fP)
+.P
+\fB@HolimaX/beerbank\fP publishes to GitHub Packages via \fB&quot;publishConfig&quot;: { &quot;registry&quot;: &quot;https://npm\.pkg\.github\.com/&quot; }\fP in \fBpackage\.json\fP\|\.
+
+.RS 1
+.IP \(bu 2
+\fBLocal publishing (\fB~/\.npmrc\fP):\fR Store \fB//npm\.pkg\.github\.com/:_authToken=<YOUR_GITHUB_PAT>\fP \fBonly\fR in user\-level \fB~/\.npmrc\fP (\fBchmod 600 ~/\.npmrc\fP), never in a repo\-local \fB\|\.npmrc\fP (gitignored per ADA CASA Tier 2 / OWASP ASVS CWE\-798)\. Keeping auth scoped to \fB//npm\.pkg\.github\.com/\fP preserves the default \fBhttps://registry\.npmjs\.org/\fP registry for regular \fBnpm install\fP across all repos\.
+.IP \(bu 2
+\fBCI / GitHub Actions:\fR Use \fBactions/setup\-node\fP with \fBregistry\-url: &#39;https://npm\.pkg\.github\.com&#39;\fP and \fBNODE_AUTH_TOKEN: ${{ secrets\.GITHUB_TOKEN }}\fP\|\.
+.IP \(bu 2
+\fBVerification:\fR \fBnpm whoami \-\-registry=https://npm\.pkg\.github\.com\fP and \fBnpm config get registry\fP\|\. See \fBHealthdash/CloudDash\-Infra\fP (\fBdocs/NPM_PUBLISHING_SECURITY\.md\fP) for full ecosystem guidance\.
+
+.RE
 
