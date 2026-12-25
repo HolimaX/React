@@ -1,51 +1,119 @@
-import React, { useState, useCallback } from 'react'; 
+import React, { useState, useCallback, useEffect } from 'react';
 import { useOktaAuth } from '@okta/okta-react';
 import Reaptcha from 'reaptcha';
 import axios from 'axios';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBeer, faEnvelope, faLock } from '@fortawesome/free-solid-svg-icons';
+import { isValidRecaptchaSiteKey, validatePasswordPolicy } from '../../utils/security';
+import { unwrapDefault } from '../../utils/interop';
+
+const ReaptchaWidget = unwrapDefault(Reaptcha);
+const httpClient = unwrapDefault(axios);
+
+const GENERIC_REGISTRATION_ERROR = 'Unable to complete registration. Please check your details and try again.';
 
 const RegistrationForm = () => {
   const { oktaAuth } = useOktaAuth();
   const [fields, setFields] = useState({ firstName: '', lastName: '', email: '', password: '' });
+  const [captchaToken, setCaptchaToken] = useState(null);
   const [error, setError] = useState(null);
   const [sessionToken, setSessionToken] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const rawKey = (process.env.REACT_APP_REAPTCHA_SITE_KEY || process.env.REACT_APP_REAPTCHA || '').trim();
+  const key = isValidRecaptchaSiteKey(rawKey) ? rawKey : '';
+
+  // Clear credentials from component state on unmount
+  useEffect(() => () => {
+    setFields({ firstName: '', lastName: '', email: '', password: '' });
+    setCaptchaToken(null);
+    setSessionToken(null);
+  }, []);
 
   const handleChange = useCallback((e) => {
     const { id, value } = e.target;
     setFields(prev => ({ ...prev, [id]: value }));
   }, []);
 
+  const handleCaptchaVerify = useCallback((token) => {
+    setCaptchaToken(token || null);
+  }, []);
+
+  const handleCaptchaExpire = useCallback(() => {
+    setCaptchaToken(null);
+  }, []);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setError(null);
 
-    axios.post('/api/users', fields, {
-      headers: { 'Accept': 'application/json' }
-    })
-    .then(() => {
-      const signInFn = oktaAuth?.signInWithCredentials || oktaAuth?.signIn;
-      if (signInFn) {
-        return signInFn.call(oktaAuth, {
-          username: fields.email,
-          password: fields.password
-        })
-        .then(res => setSessionToken(res.sessionToken))
-        .catch(err => {
-          console.error("Okta sign-in error", err);
-          setError("Registration successful, but auto-login failed. Please login manually.");
-        });
+    const firstName = fields.firstName.trim().slice(0, 100);
+    const lastName = fields.lastName.trim().slice(0, 100);
+    const email = fields.email.trim().slice(0, 254);
+    const submittedPassword = fields.password;
+
+    if (!firstName || !lastName || !email) {
+      setError('Please complete all required registration fields.');
+      return;
+    }
+
+    const passwordCheck = validatePasswordPolicy(submittedPassword);
+    if (!passwordCheck.valid) {
+      setError(passwordCheck.message);
+      return;
+    }
+
+    if (key && !captchaToken) {
+      setError('Please complete the anti-automation verification challenge before registering.');
+      return;
+    }
+
+    // Clear password immediately from React state
+    setFields(prev => ({ ...prev, password: '' }));
+    setIsSubmitting(true);
+
+    const payload = {
+      firstName,
+      lastName,
+      email,
+      password: submittedPassword
+    };
+    if (captchaToken) {
+      payload.captchaToken = captchaToken;
+    }
+
+    httpClient.post('/api/users', payload, {
+      withCredentials: true,
+      timeout: 10000,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
       }
     })
-    .catch(err => {
-      const message = err.response?.data?.error || err.response?.data?.message || 
-                     "Unable to complete registration. Please check your details and try again.";
-      console.error("Registration error", message);
-      setError(message);
-    });
+      .then(() => {
+        const signInFn = oktaAuth?.signInWithCredentials || oktaAuth?.signIn;
+        if (signInFn) {
+          return signInFn.call(oktaAuth, {
+            username: email,
+            password: submittedPassword
+          })
+            .then(res => setSessionToken(res?.sessionToken || null))
+            .catch(() => {
+              setError('Registration successful, but auto-login failed. Please login manually.');
+            });
+        }
+        return undefined;
+      })
+      .catch(() => {
+        // Show a generic error without exposing backend details or account state
+        setError(GENERIC_REGISTRATION_ERROR);
+        setCaptchaToken(null);
+      })
+      .finally(() => {
+        setIsSubmitting(false);
+      });
   };
-
-  const key = process.env.REACT_APP_REAPTCHA_SITE_KEY || process.env.REACT_APP_REAPTCHA;
 
   if (sessionToken) {
     if (oktaAuth?.signInWithRedirect) {
@@ -86,6 +154,7 @@ const RegistrationForm = () => {
                       id="email"
                       name="email"
                       autoComplete="email"
+                      maxLength={254}
                       value={fields.email}
                       onChange={handleChange}
                       required
@@ -104,6 +173,7 @@ const RegistrationForm = () => {
                         id="firstName"
                         name="firstName"
                         autoComplete="given-name"
+                        maxLength={100}
                         value={fields.firstName}
                         onChange={handleChange}
                         required
@@ -120,6 +190,7 @@ const RegistrationForm = () => {
                         id="lastName"
                         name="lastName"
                         autoComplete="family-name"
+                        maxLength={100}
                         value={fields.lastName}
                         onChange={handleChange}
                         required
@@ -139,19 +210,36 @@ const RegistrationForm = () => {
                       id="password"
                       name="password"
                       autoComplete="new-password"
+                      minLength={12}
+                      maxLength={128}
+                      aria-describedby="password-policy-hint"
                       value={fields.password}
                       onChange={handleChange}
                       required
                     />
                   </div>
+                  <div id="password-policy-hint" className="form-text text-muted small">
+                    Minimum 12 characters (maximum 128 characters).
+                  </div>
                 </div>
 
                 <div className="d-flex justify-content-center mb-4">
-                  {key ? <Reaptcha sitekey={key} /> : null}
+                  {key && ReaptchaWidget ? (
+                    <ReaptchaWidget
+                      sitekey={key}
+                      onVerify={handleCaptchaVerify}
+                      onExpire={handleCaptchaExpire}
+                    />
+                  ) : null}
                 </div>
 
                 <div className="text-center">
-                  <button type="submit" id="submit" className="btn btn-warning w-100 shadow-sm py-2 fw-bold text-uppercase">
+                  <button
+                    type="submit"
+                    id="submit"
+                    disabled={isSubmitting}
+                    className="btn btn-warning w-100 shadow-sm py-2 fw-bold text-uppercase"
+                  >
                     Register
                   </button>
                 </div>

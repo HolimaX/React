@@ -4,9 +4,10 @@ module "cluster" {
   version = "~> 18.29.0"
 
   cluster_name                    = var.cluster_name
-  cluster_version                 = "1.23"
+  cluster_version                 = "1.30"
   cluster_endpoint_private_access = true
   cluster_endpoint_public_access  = true
+  cluster_enabled_log_types       = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
   subnet_ids                      = module.vpc.private_subnets
   vpc_id                          = module.vpc.vpc_id
   eks_managed_node_groups         = var.eks_managed_node_groups
@@ -20,12 +21,12 @@ module "cluster" {
       to_port                       = 9443
       source_cluster_security_group = true
     }
-    # allow connections from ALB security group
+    # allow scoped HTTPS/HTTP connections from ALB security group
     ingress_allow_access_from_alb_sg = {
       type                     = "ingress"
-      protocol                 = "-1"
-      from_port                = 0
-      to_port                  = 0
+      protocol                 = "tcp"
+      from_port                = 443
+      to_port                  = 8443
       source_security_group_id = aws_security_group.alb.id
     }
     # allow connections from EKS to the internet

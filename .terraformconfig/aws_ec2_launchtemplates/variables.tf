@@ -1,13 +1,25 @@
-# AWS Config
-
-variable "aws_access_key" {
-  default = "YOUR_ADMIN_ACCESS_KEY"
-}
-
-variable "aws_secret_key" {
-  default = "YOUR_ADMIN_SECRET_KEY"
-}
+# AWS Configuration Variables (Sanitized — no static credential variables)
 
 variable "aws_region" {
-  default = "us-east-2"
+  description = "AWS region for EC2 launch template resources"
+  type        = string
+  default     = "us-east-2"
+}
+
+variable "vpc_security_group_ids" {
+  description = "List of least-privilege VPC security group IDs"
+  type        = list(string)
+  default     = []
+}
+
+variable "instance_profile_name" {
+  description = "IAM instance profile name attached to EC2 worker nodes"
+  type        = string
+  default     = "cd-worker-instance-profile"
+}
+
+variable "key_name" {
+  description = "Optional EC2 SSH key pair name (prefer AWS Systems Manager Session Manager)"
+  type        = string
+  default     = ""
 }

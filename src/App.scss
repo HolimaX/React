@@ -87,6 +87,13 @@ body {
   }
 
   .navbar-dark {
+    .navbar-brand {
+      min-height: 44px;
+      min-width: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
+
     .navbar-nav {
       .nav-link {
         color: rgba(255, 255, 255, 0.95) !important;

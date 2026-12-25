@@ -5,19 +5,21 @@ import { useOktaAuth } from '@okta/okta-react';
 import { Alert } from 'react-bootstrap';
 import ReactGA from 'react-ga4';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { PACKAGE_VERSION } from "../version";
+import { trackPageview } from "../utils/interop";
 
 const Dashboard = () => {
   const location = useLocation();
   const { authState } = useOktaAuth();
 
   useEffect(() => {
-    ReactGA.send({ hitType: "pageview", page: location.pathname + location.search });
-  }, [location]);
+    trackPageview(ReactGA, location.pathname);
+  }, [location.pathname]);
 
   return (
     <>
       <Navigation />
-      <header className="justify-content-center py-2 bg-warning text-center text-white shadow-sm mt-5">
+      <header className="justify-content-center py-2 bg-warning text-center text-white shadow-sm">
         <div className="container">
           <div className="row">
             <div className="col">
@@ -25,7 +27,7 @@ const Dashboard = () => {
                 HolimaX Product Ecosystem | {authState?.isAuthenticated ? <>Personalized Cloud Dashboard (<abbr title="Personalized Cloud Dashboard">PCD</abbr>)</> : <>The Cloud Dashboard (<abbr title="Cloud Dashboard">CD</abbr>)</>}
               </h1>
               <p>
-                Version {process.env.REACT_APP_VERSION || '0.1.20'} - Please{" "}
+                Version {process.env.REACT_APP_VERSION || PACKAGE_VERSION || '0.1.42'} - Please{" "}
                 <Link to="/login" className="text-white text-decoration-underline fw-bold">Login</Link>{" "}
                 to view your personalized resources!
               </p>
@@ -81,4 +83,3 @@ const Dashboard = () => {
 };
 
 export default Dashboard;
-

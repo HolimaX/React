@@ -147,6 +147,21 @@ describe('Cloud Dashboard (CD) Foundation Ecosystem Validation', () => {
     expect(screen.getByRole('button', { name: /accept cookies/i })).toBeInTheDocument();
   });
 
+  test('redirects unauthenticated visitors on /profile to /login (fail-closed route guard)', () => {
+    mockIsAuthenticated = false;
+    window.history.pushState({}, 'Unauthenticated profile', '/profile');
+    render(
+      <Provider store={store}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </Provider>
+    );
+
+    expect(screen.getByRole('button', { name: /^login$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/User Profile/i)).not.toBeInTheDocument();
+  });
+
   test('provides WCAG 2.2 AA/AAA skip-to-main-content link and main landmark', () => {
     renderApp('/');
 

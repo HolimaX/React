@@ -1,63 +1,62 @@
 ---
 # Javascript Node CircleCI 2.1 configuration file
-#
-# Check https://circleci.com/docs/2.1/language-javascript/ for more details
-#
+# Hardened CI/CD build, test, and dependency audit configuration
 version: 2.1
+
 jobs:
   build:
     docker:
-      # specify the version you desire here
-      #- image: circleci/node:latest
-      - image: cimg/python:3.10.14-node #jiripuc/circleci-python-node:python3.9-node12-gcloud-cypress
-      # Specify service dependencies here if necessary
-      # CircleCI maintains a library of pre-built images
-      # documented at https://circleci.com/docs/2.0/circleci-images/
-      # - image: circleci/mongo:3.4.4
+      - image: cimg/node:22.14
 
     working_directory: ~/repo
-
-    resource_class: xlarge
+    resource_class: medium
 
     steps:
       - checkout
 
-      # Download and cache dependencies
       - restore_cache:
           keys:
-            - v1-dependencies-{{ checksum "./package.json" }}
-            # fallback to using the latest cache if no exact match is found
-            - v1-dependencies-
+            - v2-npm-cache-{{ checksum "./package-lock.json" }}
+            - v2-npm-cache-
 
-      #- run: yarn install
-
-      #- run: yarn upgrade
-
-      - run: 'CI=false && npm cache clean -force && rm package-lock.json' 
-
-      #- run: 'CI=false && npm i --save --legacy-peer-deps && npm install marked marked-man && npm audit fix && npm run build-nix'
-      - run: npm i --save --legacy-peer-deps
-
-      - run: npm install ajv@^8.12.0 --legacy-peer-deps
-
-      - run: npm audit fix || true
-      
-      - run: 'CI=false && npm run prestart &&npm run build-nix --verbose'
+      # Use committed package-lock.json for deterministic dependency installs
+      - run:
+          name: Install locked dependencies
+          command: npm ci --legacy-peer-deps
 
       - save_cache:
           paths:
-            - node_modules
-          key: v1-dependencies-{{ checksum "./package.json" }}
+            - ~/.npm
+          key: v2-npm-cache-{{ checksum "./package-lock.json" }}
 
-      # run tests!
       - run:
-          shell: /bin/sh
-          command: |
-            echo Running test
-            set -e
-            EXIT_CODE=0
-            npm test || EXIT_CODE=$?
-            echo $EXIT_CODE
+          name: Generate sanitized Git metadata
+          command: npm run git-info
+
+      - run:
+          name: Run ESLint validation
+          command: npm run lint
+
+      - run:
+          name: Run security hygiene gate
+          command: npm run security:check
+
+      - run:
+          name: Audit production dependencies (High/Critical gate)
+          command: npm audit --omit=dev --audit-level=high
+
+      - run:
+          name: Run automated test suite (strict failure mode)
+          command: npm run test:ci
+
+      - run:
+          name: Build man pages, dual CJS/ESM library, and production web bundle
+          command: npm run build-nix
 
       - store_artifacts:
           path: ./build
+          destination: web-build
+
+      - store_artifacts:
+          path: ./dist
+          destination: npm-dist

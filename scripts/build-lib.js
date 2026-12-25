@@ -33,9 +33,13 @@ const externals = [
   /^@okta\/.*/,
   /^@fortawesome\/.*/,
   /^axios$/,
+  /^prop-types$/,
+  /^react-adsense$/,
   /^react-bootstrap$/,
   /^react-cookie-consent$/,
-  /^react-ga4$/
+  /^react-ga4$/,
+  /^react-share$/,
+  /^reaptcha$/
 ];
 
 const cjsConfig = {
@@ -68,7 +72,7 @@ const cjsConfig = {
   externals
 };
 
-// ESM externals as glob strings for esbuild
+// ESM externals as glob strings for esbuild (prevents bundling CJS react-dependent libs with __require("react"))
 const esmExternals = [
   'react',
   'react-dom',
@@ -79,9 +83,13 @@ const esmExternals = [
   '@okta/*',
   '@fortawesome/*',
   'axios',
+  'prop-types',
+  'react-adsense',
   'react-bootstrap',
   'react-cookie-consent',
-  'react-ga4'
+  'react-ga4',
+  'react-share',
+  'reaptcha'
 ];
 
 function runWebpack(config, name) {

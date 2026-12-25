@@ -1,6 +1,9 @@
 import React from "react";
+import { sanitizeUrl } from "../utils/security";
 
 const BeerDetails = ({ beer = {}, onClose }) => {
+  const safeImageUrl = sanitizeUrl(beer.image_url, { allowRelative: true, fallback: '' });
+
   const renderFoodPairing = () => {
     return beer.food_pairing?.map((item, key) => (
       <li key={key}>{item}</li>
@@ -8,18 +11,24 @@ const BeerDetails = ({ beer = {}, onClose }) => {
   };
 
   const renderSimilarBeers = () => {
-    return beer.similar?.map(similarBeer => (
-      <div className="col-lg-4 text-center" key={similarBeer.id}>
-        <div className="similar-beer m-1 p-3">
-          <img
-            src={similarBeer.image_url}
-            alt={similarBeer.name}
-            className="img-fluid d-block mx-auto"
-          />
-          <h6 className="font-weight-bold text-muted my-3">{similarBeer.name}</h6>
+    return beer.similar?.map(similarBeer => {
+      const similarImageUrl = sanitizeUrl(similarBeer.image_url, { allowRelative: true, fallback: '' });
+      return (
+        <div className="col-lg-4 text-center" key={similarBeer.id}>
+          <div className="similar-beer m-1 p-3">
+            {similarImageUrl ? (
+              <img
+                src={similarImageUrl}
+                alt={similarBeer.name}
+                className="img-fluid d-block mx-auto"
+                referrerPolicy="no-referrer"
+              />
+            ) : null}
+            <h6 className="font-weight-bold text-muted my-3">{similarBeer.name}</h6>
+          </div>
         </div>
-      </div>
-    ));
+      );
+    });
   };
 
   return (
@@ -34,11 +43,14 @@ const BeerDetails = ({ beer = {}, onClose }) => {
 
       <div className="row p-2 beer-detail">
         <div className="col-lg-3 mb-2 p-2">
-          <img
-            src={beer.image_url}
-            alt={beer.name || "Beer illustration"}
-            className="img-fluid d-block mx-auto"
-          />
+          {safeImageUrl ? (
+            <img
+              src={safeImageUrl}
+              alt={beer.name || "Beer illustration"}
+              className="img-fluid d-block mx-auto"
+              referrerPolicy="no-referrer"
+            />
+          ) : null}
         </div>
         <div className="col-lg-9 p-2">
           <h3 className="text-warning font-weight-bold">{beer.name}</h3>
@@ -48,13 +60,13 @@ const BeerDetails = ({ beer = {}, onClose }) => {
 
           <ul className="list-inline">
             <li className="list-inline-item">
-              <strong><abbr title="International Bitterness Units">IBU</abbr>:</strong> {beer.ibu}
+              <strong><abbr title="International Bitterness Units">IBU</abbr>:</strong> {beer.ibu ?? 'N/A'}
             </li>
             <li className="list-inline-item">
-              <strong><abbr title="Alcohol by Volume">ABV</abbr>:</strong> {beer.abv + "%"}
+              <strong><abbr title="Alcohol by Volume">ABV</abbr>:</strong> {beer.abv != null ? `${beer.abv}%` : 'N/A'}
             </li>
             <li className="list-inline-item">
-              <strong><abbr title="European Brewery Convention">EBC</abbr>:</strong> {beer.ebc}
+              <strong><abbr title="European Brewery Convention">EBC</abbr>:</strong> {beer.ebc ?? 'N/A'}
             </li>
           </ul>
 
@@ -78,4 +90,3 @@ const BeerDetails = ({ beer = {}, onClose }) => {
 };
 
 export default BeerDetails;
-

@@ -1,2 +1,5 @@
+# Example Ansible inventory for Cloud Dashboard worker nodes
+# Override host, user, and SSH key path via environment or ansible-vault / -e flags.
+# Never commit private SSH keys or production host IPs.
 [node]
-172.0.0.1 ansible_user=ubuntu ansible_ssh_private_key_file=/Users/ubuntu/.ssh/id_rsa
+cd-worker.example.internal ansible_user={{ lookup('env', 'ANSIBLE_REMOTE_USER') | default('ubuntu', true) }}

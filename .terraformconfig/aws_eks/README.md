@@ -18,7 +18,7 @@ Please See python's Diagramm at Artifacts section of GitLab CI/CD UI
 
 ## Installation
 
-Please Run this in GitLab CI with fulfilled requirements, noted in [.gitlab-ci.yml](https://gitlab.com/HolimaX/eks_gitlab_hiring/-/blob/354183d6b15c7f9012509982c44094963bcf2da5/.gitlab-ci.yml).
+Please run this in GitLab CI with fulfilled requirements, noted in [`.gitlab-ci.yml`](./.gitlab-ci.yml).
 
 ## Usage
 
@@ -43,7 +43,7 @@ Otherwise, ones noted on Support section are ones to acknowledge ;)
 
 ## License
 
-[CC 3.0 Zero](https://gitlab.com/HolimaX/eks_gitlab_hiring/-/blob/e1ec14cd55803bce697556425f5dda15f195d353/LICENSE)
+[CC0 1.0 Universal](./LICENSE)
 
 GitLab, Wordpress and other trademarks are property by their respectful owners and is used only for refferential purposes only.
 

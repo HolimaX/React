@@ -110,7 +110,13 @@ describe('beerActions', () => {
     const store = mockStore({ beer: { platformapps: [] } });
     await store.dispatch(actions.searchPlatformapps('Health'));
 
-    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('/api/people/Health'));
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/people/Health'),
+      expect.objectContaining({
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer'
+      })
+    );
     const dispatchedActions = store.getActions();
     const searchAction = dispatchedActions.find(a => a.type === actionTypes.SEARCH_PLATFORMAPPS);
     expect(searchAction).toBeDefined();

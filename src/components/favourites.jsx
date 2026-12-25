@@ -5,12 +5,13 @@ import { useOktaAuth } from '@okta/okta-react';
 
 import ReactGA from 'react-ga4';
 import Beers from "./beers";
+import { trackPageview } from "../utils/interop";
 
 const Favourites = ({ favourites = [] }) => {
   const { authState } = useOktaAuth();
 
   useEffect(() => {
-    ReactGA.send({ hitType: "pageview", page: window.location.pathname + window.location.search });
+    trackPageview(ReactGA, window.location.pathname);
   }, []);
 
   return (
@@ -45,4 +46,3 @@ export default connect(
   mapStateToProps,
   {}
 )(Favourites);
-

@@ -6,6 +6,8 @@ import { OktaAuth, toRelativeUrl } from '@okta/okta-auth-js';
 import "./index.css";
 import config from './app.config';
 import App from "./App";
+import { isValidGaMeasurementId, sanitizeRelativeRedirectUri } from './utils/security';
+import { initAnalytics } from './utils/interop';
 
 import { Provider } from "react-redux";
 import * as serviceWorker from "./serviceWorker";
@@ -14,16 +16,16 @@ import "bootstrap/dist/css/bootstrap.min.css";
 import "bootstrap/dist/js/bootstrap.bundle.min";
 
 import { library } from "@fortawesome/fontawesome-svg-core";
-import { 
-  faStar, 
-  faBeer, 
-  faEnvelope, 
-  faLock, 
-  faExclamationTriangle, 
-  faMobileAlt, 
-  faCloud, 
-  faChartBar, 
-  faUserShield 
+import {
+  faStar,
+  faBeer,
+  faEnvelope,
+  faLock,
+  faExclamationTriangle,
+  faMobileAlt,
+  faCloud,
+  faChartBar,
+  faUserShield
 } from "@fortawesome/free-solid-svg-icons";
 
 import ReactGA from 'react-ga4';
@@ -31,33 +33,43 @@ import store from "./store";
 
 library.add(faStar, faBeer, faEnvelope, faLock, faExclamationTriangle, faMobileAlt, faCloud, faChartBar, faUserShield);
 
-// Initialize GA4 if measurement ID is provided
+// Initialize GA4 only when a valid measurement ID (G-XXXXXXXX) is provided
 const gaId = process.env.REACT_APP_GA_TRACKING_ID || process.env.REACT_APP_GA_MEASUREMENT_ID;
-if (gaId) {
-  ReactGA.initialize(gaId);
+if (isValidGaMeasurementId(gaId)) {
+  initAnalytics(ReactGA, gaId.trim());
 }
 
-const isAuthConfigured = !!(config.issuer && config.client_id && !config.issuer.includes('dummy'));
+const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+const origin = typeof window !== 'undefined' && window.location ? window.location.origin : 'https://localhost:3000';
 
-const oktaAuth = isAuthConfigured
-  ? new OktaAuth({
-      issuer: config.issuer,
-      clientId: config.client_id,
-      redirectUri: config.redirect_uri || (window.location.origin + '/implicit/callback'),
-      pkce: true,
-    })
-  : new OktaAuth({
-      issuer: config.issuer || 'https://dev-example.okta.com/oauth2/default',
-      clientId: config.client_id || 'dummy-client-id',
-      redirectUri: config.redirect_uri || (window.location.origin + '/implicit/callback'),
-      pkce: true,
-    });
+// Configure Okta OIDC with PKCE, minimal profile scopes, in-memory/sessionStorage token management,
+// and Secure/SameSite cookie flags.
+const oktaAuth = new OktaAuth({
+  issuer: config.isAuthConfigured ? config.issuer : 'https://dev-example.okta.com/oauth2/default',
+  clientId: config.isAuthConfigured ? config.client_id : 'dummy-client-id',
+  redirectUri: config.redirect_uri || `${origin}/implicit/callback`,
+  postLogoutRedirectUri: origin,
+  scopes: ['openid', 'profile', 'email'],
+  pkce: true,
+  devMode: false,
+  tokenManager: {
+    storage: config.token_storage,
+    autoRenew: true,
+    autoRemove: true,
+    secure: isHttps
+  },
+  cookies: {
+    secure: isHttps,
+    sameSite: 'lax'
+  }
+});
 
 const AppWithRouter = () => {
   const navigate = useNavigate();
 
   const restoreOriginalUri = async (_oktaAuth, originalUri) => {
-    navigate(toRelativeUrl(originalUri || '/', window.location.origin), { replace: true });
+    const relativeUri = toRelativeUrl(originalUri || '/', window.location.origin);
+    navigate(sanitizeRelativeRedirectUri(relativeUri, '/'), { replace: true });
   };
 
   return (
@@ -82,4 +94,3 @@ root.render(
 );
 
 serviceWorker.unregister();
-

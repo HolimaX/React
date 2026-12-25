@@ -1,6 +1,6 @@
-dns_base_domain               = "eks.lliepins.cl"
+dns_base_domain               = "eks.healthdash.example.com"
 ingress_gateway_name          = "aws-load-balancer-controller"
 ingress_gateway_iam_role      = "load-balancer-controller"
 ingress_gateway_chart_name    = "aws-load-balancer-controller"
 ingress_gateway_chart_repo    = "https://aws.github.io/eks-charts"
-ingress_gateway_chart_version = "1.4.1"
+ingress_gateway_chart_version = "1.8.1"

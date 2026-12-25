@@ -44,7 +44,13 @@ describe('Search Component', () => {
       expect(actions.some(a => a.type === 'FETCHING_BEERS')).toBe(true);
     }, { timeout: 1000 });
 
-    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('beer_name=IPA'));
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('beer_name=IPA'),
+      expect.objectContaining({
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer'
+      })
+    );
   });
 });
 

@@ -2,6 +2,8 @@ import React, { useEffect } from "react";
 import PropTypes from "prop-types";
 import { connect } from "react-redux";
 import { handleFavourite } from "../actions/beerActions";
+import { sanitizeUrl } from "../utils/security";
+import { trackPageview } from "../utils/interop";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -9,7 +11,7 @@ import ReactGA from 'react-ga4';
 
 const Beer = ({ beer, favourites, handleFavourite, onDetail }) => {
   useEffect(() => {
-    ReactGA.send({ hitType: "pageview", page: window.location.pathname + window.location.search });
+    trackPageview(ReactGA, window.location.pathname);
   }, []);
 
   const isFavourite = favourites.indexOf(beer) !== -1;
@@ -32,6 +34,8 @@ const Beer = ({ beer, favourites, handleFavourite, onDetail }) => {
   const favLabel = isFavourite
     ? `Remove ${beer.name} from favourites`
     : `Add ${beer.name} to favourites`;
+
+  const safeImageUrl = sanitizeUrl(beer.image_url, { allowRelative: true, fallback: '' });
 
   return (
     <div
@@ -64,11 +68,14 @@ const Beer = ({ beer, favourites, handleFavourite, onDetail }) => {
 
         <div className="row my-1">
           <div className="col">
-            <img
-              src={beer.image_url}
-              alt={beer.name || "Catalog item thumbnail"}
-              className="beer-thumbnail"
-            />
+            {safeImageUrl ? (
+              <img
+                src={safeImageUrl}
+                alt={beer.name || "Catalog item thumbnail"}
+                className="beer-thumbnail"
+                referrerPolicy="no-referrer"
+              />
+            ) : null}
           </div>
         </div>
         <h5 className="text-warning font-weight-bold">{beer.name}</h5>
@@ -94,4 +101,3 @@ export default connect(
   mapStateToProps,
   { handleFavourite }
 )(Beer);
-

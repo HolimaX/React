@@ -41,28 +41,28 @@ resource "kubernetes_config_map_v1_data" "aws_auth_users" {
   depends_on = [time_sleep.wait]
 }
 
-# create developers Role using RBAC
+# create scoped developers Role using RBAC
 resource "kubernetes_cluster_role" "iam_roles_developers" {
   metadata {
     name = "${var.name_prefix}-developers"
   }
 
   rule {
-    api_groups = ["*"]
-    resources  = ["pods", "pods/log", "deployments", "ingresses", "services"]
-    verbs      = ["get", "list"]
+    api_groups = [""]
+    resources  = ["pods", "pods/log", "services"]
+    verbs      = ["get", "list", "watch"]
   }
 
   rule {
-    api_groups = ["*"]
-    resources  = ["pods/exec"]
-    verbs      = ["create"]
+    api_groups = ["apps"]
+    resources  = ["deployments", "replicasets"]
+    verbs      = ["get", "list", "watch"]
   }
 
   rule {
-    api_groups = ["*"]
-    resources  = ["pods/portforward"]
-    verbs      = ["*"]
+    api_groups = ["networking.k8s.io"]
+    resources  = ["ingresses"]
+    verbs      = ["get", "list", "watch"]
   }
 }
 

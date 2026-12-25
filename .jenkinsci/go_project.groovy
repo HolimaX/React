@@ -1,39 +1,32 @@
 #!/usr/bin/env groovy
 
-// Source: https://stackoverflow.com/questions/54196586/how-can-i-add-git-clone-operation-in-inline-groovy-script
 package com.go_project
 
-// Usage: GitManager.clone(this, "https://github.com/jfrogdev/project-examples.git", "*/master", "myGitUserID");
+// Usage: Golang_GitManager.clone(this, "https://github.com/your-org/your-go-integration.git", "*/master", "myGitUserID", "https://artifacts.example.com/go/golang_integration.so", "soLibCredsId");
 class Golang_GitManager
 {
-    public static void clone(Script scriptRef, String gitURLString, String branchID, String gitUserID, String soLibStoreID, String soLibStorePwd)
+    public static void clone(Script scriptRef, String gitURLString, String branchID, String gitUserID, String artifactUrl, String soLibCredsId)
     {
         // clone repo with integration
         scriptRef.checkout([
-            $class: 'GitSCM', 
-            branches: [[name: branchID]], 
-            doGenerateSubmoduleConfigurations: false, 
-            extensions: [[$class: 'CleanCheckout']], 
-            submoduleCfg: [], 
+            $class: 'GitSCM',
+            branches: [[name: branchID]],
+            doGenerateSubmoduleConfigurations: false,
+            extensions: [[$class: 'CleanCheckout']],
+            submoduleCfg: [],
             userRemoteConfigs: [[credentialsId: gitUserID, url: gitURLString]]
         ])
-        // download libs if it is not found in repo above
-        if (!File(branchID + '/golang_integration.so').exists()) {
-            new File(branchID + "/golang_integration.so").withOutputStream { out ->
-                def url = new URL("https://23-108527988-gh.circle-artifacts.com/0/go/src/github.com/HolimaX/libcontimig/build/").openConnection()
-                Authenticator.setDefault (new Authenticator() {
-                    protected PasswordAuthentication getPasswordAuthentication() {
-                        return new PasswordAuthentication (soLibStoreID, soLibStorePwd.toCharArray());
-                    }
-                });
-                //url.setRequestProperty("Authorization", remoteAuth);
-                out << url.inputStream
+        // download shared library via HTTPS using Jenkins-managed credentials if not present in repo
+        if (!new File(branchID + '/golang_integration.so').exists() && artifactUrl) {
+            if (!artifactUrl.startsWith('https://')) {
+                throw new IllegalArgumentException('Artifact download URL must use HTTPS.')
+            }
+            scriptRef.withCredentials([scriptRef.usernamePassword(credentialsId: soLibCredsId, usernameVariable: 'SO_USER', passwordVariable: 'SO_PASS')]) {
+                scriptRef.sh(script: 'curl --fail --silent --show-error --location -u "$SO_USER:$SO_PASS" -o "$1/golang_integration.so" "$2"', label: 'Download Go integration library')
             }
         }
         System.loadLibrary(branchID + '/golang_integration.so');
-        // query for integration directory and call KeepAlive logic to see if object is compliant with infrastructure
         setJNIInterface();
-        // Do anything needful to achieve the needful...
         refreshJNIInterface();
     }
 }

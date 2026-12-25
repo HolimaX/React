@@ -1,9 +1,16 @@
+import { PACKAGE_VERSION } from "./version";
 import * as beerActions from "./actions/beerActions";
 import { beerActionTypes } from "./actions/types";
 import beerReducer from "./reducers/beerReducer";
 import rootReducer from "./reducers/index";
 import store from "./store";
 import appConfig from "./app.config";
+import * as securityUtils from "./utils/security";
+import {
+  componentIdentityDescriptionAH,
+  sanitizePlainOptions,
+  verifyPcdAccess
+} from "./utils/security";
 
 import Home from "./components/home";
 import Dashboard from "./components/user";
@@ -19,72 +26,59 @@ import LoginPage from "./components/auth/LoginPage";
 import ProfilePage from "./components/auth/ProfilePage";
 import RegistrationForm from "./components/auth/RegistrationForm";
 
-/**
- * Strict safeguard to prevent illicit activation of PCD premium capabilities.
- * PCD access is exclusively restricted to users who were onboarded via the Android companion app
- * and authenticated through Okta with an active 'PRO' or 'PREMIUM' tier claim.
- *
- * Simply adding @HolimaX/beerbank to package.json will NOT grant access to PCD premium features.
- */
-export function verifyPcdAccess(user, authState) {
-  if (!authState || !authState.isAuthenticated || !user) {
-    return {
-      authorized: false,
-      tier: "UNAUTHENTICATED",
-      reason: "User is not authenticated with Okta."
-    };
-  }
+const RESOLVED_VERSION = PACKAGE_VERSION || "0.1.42";
 
-  const rawTier = typeof user.tier === 'string' ? user.tier.trim().toUpperCase() : '';
-  const isProOrPremium = rawTier === 'PRO' || rawTier === 'PREMIUM';
+const PROTECTED_OPTION_KEYS = [
+  "name",
+  "version",
+  "tier",
+  "isPcdAuthorized",
+  "pcdEntitlement",
+  "capabilities",
+  "status",
+  "initialized",
+  "compliance",
+  "author",
+  "license"
+];
 
-  if (isProOrPremium) {
-    return {
-      authorized: true,
-      tier: rawTier,
-      reason: "Active Pro/Premium entitlement verified via Okta OIDC."
-    };
-  }
-
-  return {
-    authorized: false,
-    tier: rawTier || "STANDARD",
-    reason: "PCD access restricted. User must be onboarded as a Pro/Premium customer via the Android mobile app."
-  };
-}
+export { verifyPcdAccess, componentIdentityDescriptionAH };
 
 export function myFunction(options = {}) {
   console.info("[CD Foundation] Initialized CD base module (@HolimaX/beerbank) with core services.");
 
-  const authState = options.authState || null;
-  const user = options.user || null;
+  const safeInput = options && typeof options === "object" && !Array.isArray(options) ? options : {};
+  const authState = safeInput.authState || null;
+  const user = safeInput.user || null;
   const entitlement = verifyPcdAccess(user, authState);
 
   // If caller illicitly attempts to claim Pro/Premium tier without valid Okta verification, log security warning
-  if ((options.tier === 'PRO' || options.tier === 'PREMIUM' || options.isPcdAuthorized === true) && !entitlement.authorized) {
+  if (
+    (safeInput.tier === 'PRO' || safeInput.tier === 'PREMIUM' || safeInput.isPcdAuthorized === true) &&
+    !entitlement.authorized
+  ) {
     console.warn(
       "[CD Foundation Security Alert] Unauthorized attempt to activate PCD premium tier detected. " +
       "Access denied: caller does not hold verified Pro/Premium Okta entitlement."
     );
   }
 
-  // Prevent override of protected core security fields by caller options
-  const safeOptions = { ...options };
-  delete safeOptions.name;
-  delete safeOptions.version;
-  delete safeOptions.tier;
-  delete safeOptions.isPcdAuthorized;
-  delete safeOptions.pcdEntitlement;
-  delete safeOptions.capabilities;
-  delete safeOptions.status;
+  // Drop prototype keys and protected metadata fields from caller options
+  const safeOptions = sanitizePlainOptions(safeInput, PROTECTED_OPTION_KEYS);
 
   return {
     name: "@HolimaX/beerbank",
-    version: "0.1.26",
+    version: RESOLVED_VERSION,
+    author: "Linards Liepins (HolimaX)",
+    license: "MIT",
     tier: entitlement.authorized ? `Cloud Dashboard (CD) + PCD ${entitlement.tier}` : "Cloud Dashboard (CD) Foundation",
     isPcdAuthorized: entitlement.authorized,
     pcdEntitlement: entitlement,
     status: "active",
+    compliance: {
+      securityBaseline: "CASA / OWASP aligned",
+      wcag: "2.2 Level AA & AAA"
+    },
     capabilities: [
       "catalog-browsing",
       "debounced-search",
@@ -92,17 +86,12 @@ export function myFunction(options = {}) {
       "circuit-breaker-retry",
       "okta-oidc-auth",
       "favourites-sync",
-      "wcag-2.2-aa-aaa-compliance"
+      "wcag-2.2-aa-aaa-compliance",
+      "hardened-security-controls"
     ],
     initialized: true,
     ...safeOptions
   };
-}
-
-export function componentIdentityDescriptionAH(REACT_APP_COMPONENT_VERSION, REACT_APP_COMPONENT_NAME) {
-  const VERSION = REACT_APP_COMPONENT_VERSION;
-  const COMPONENT = REACT_APP_COMPONENT_NAME;
-  return `<div>${VERSION}</div><div>${COMPONENT}</div><div><p>This functionality is not yet supported!</p></div>`;
 }
 
 export {
@@ -112,6 +101,7 @@ export {
   rootReducer,
   store,
   appConfig,
+  securityUtils,
   Home,
   Dashboard,
   Favourites,
@@ -139,6 +129,7 @@ Object.assign(myFunction, {
   rootReducer,
   store,
   appConfig,
+  securityUtils,
   Home,
   Dashboard,
   Favourites,
